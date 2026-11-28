@@ -41,14 +41,30 @@ Tested on: iCUE LINK System Hub (firmware 4.1.656) with 9× RX RGB and a TITAN 3
 a Ryzen 7 9800X3D, an RTX 4080 SUPER, and an ASUS ROG STRIX B850-A. If you have other hardware, please open an
 issue with your `linkctl hub` output (see below).
 
+## Download
+
+Grab `LinkControl-<version>-setup.exe` from the [latest release](https://github.com/newblord/LinkControl/releases/latest)
+and run it. The installer is self-contained (no .NET install needed) and, all optional, can:
+
+- install the **PawnIO** sensor driver (ticked by default if it isn't already installed)
+- stop the Corsair iCUE services and set them to Manual, so iCUE doesn't take the hardware back at boot
+- start LinkControl with Windows, minimized to the tray
+- add a desktop shortcut
+
+The installer isn't code-signed yet, so Windows SmartScreen may warn you. Choose **More info → Run anyway**, and
+check the download against `SHA256SUMS.txt` from the release. Uninstall from Windows Settings → Apps; this removes
+LinkControl and its startup task but leaves PawnIO, which other tools may use.
+
+Every push to `main` builds a new release automatically (see [Releases](#releases)).
+
 ## Requirements
 
 - Windows 10 or 11 (x64)
 - Administrator rights (needed to read CPU and motherboard sensors; the app asks for elevation)
-- [.NET 10 SDK](https://dotnet.microsoft.com/download) to build
+- [.NET 10 SDK](https://dotnet.microsoft.com/download) to build from source
 - **iCUE must not be running.** Only one program can drive the hardware at a time.
 
-## Getting started
+## Building from source
 
 ```powershell
 git clone https://github.com/newblord/LinkControl.git
@@ -119,6 +135,25 @@ src/LinkControl.App      WPF tray app (cockpit dashboard UI)
 src/LinkControl.Cli      linkctl hardware diagnostics
 tests/LinkControl.Tests  unit tests: protocol parsing, PMBus LINEAR11, curves, effects, profiles
 third_party/PawnIO       official PawnIO driver installer (GPL-2.0)
+installer/               Inno Setup script for the Windows installer
+.github/workflows/       release workflow (builds and publishes the installer)
+```
+
+## Releases
+
+[`.github/workflows/release.yml`](.github/workflows/release.yml) runs on every push to `main`. It skips changes
+that only touch Markdown docs, and you can also run it from the Actions tab. It:
+
+1. runs the unit tests
+2. publishes `LinkControl.exe` and `linkctl.exe` self-contained for win-x64, versioned `0.1.<run number>`
+3. builds the installer from [`installer/LinkControl.iss`](installer/LinkControl.iss) with Inno Setup 6
+4. creates a GitHub Release tagged `v0.1.<run number>` with the installer and `SHA256SUMS.txt`
+
+To build the installer locally, install [Inno Setup 6](https://jrsoftware.org/isinfo.php), publish into `out/publish`,
+then run:
+
+```powershell
+iscc /DAppVersion=0.1.0 /DSourceDir=$PWD\out\publish installer\LinkControl.iss   # output: out\installer
 ```
 
 ## Not implemented yet
@@ -126,7 +161,7 @@ third_party/PawnIO       official PawnIO driver installer (GPL-2.0)
 - LCD pump-cap screens
 - iCUE LINK Adapter and Commander DUO sub-device configuration
 - Keyboards, mice and headsets
-- A setup program (Inno Setup, with optional PawnIO install)
+- Code signing for the installer
 - Firmware updates (use iCUE for those)
 
 ## Contributing

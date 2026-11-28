@@ -843,6 +843,8 @@ public partial class MainWindow : Window
     {
         _loading = true;
         var s = _app.Settings;
+        // The installer can create the startup task too, so reflect what's actually registered.
+        s.StartWithWindows = StartupTaskExists();
         SetStartup.IsChecked = s.StartWithWindows;
         SetMinimized.IsChecked = s.StartMinimized;
         SetDemo.IsChecked = s.DemoMode;
@@ -866,6 +868,19 @@ public partial class MainWindow : Window
         GCritical.Value = SetCritical.Value;
         GCritical.Text = $"{SetCritical.Value:0}°";
         _app.SaveSettings();
+    }
+
+    private static bool StartupTaskExists()
+    {
+        try
+        {
+            var psi = new ProcessStartInfo("schtasks.exe", $"/Query /TN \"{TaskName}\"")
+            { CreateNoWindow = true, UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true };
+            using var proc = Process.Start(psi)!;
+            proc.WaitForExit(5000);
+            return proc.ExitCode == 0;
+        }
+        catch { return false; }
     }
 
     private void SetStartup_Click(object sender, RoutedEventArgs e)

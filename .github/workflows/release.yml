@@ -1,0 +1,98 @@
+name: Release
+
+# Every push to main builds, tests and publishes a GitHub Release with the Windows installer.
+# Documentation-only changes don't create a release. Run it manually from the Actions tab if needed.
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - '**.md'
+      - 'docs/**'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: windows-latest
+    env:
+      DOTNET_NOLOGO: true
+      DOTNET_CLI_TELEMETRY_OPTOUT: true
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Set version
+        id: ver
+        shell: pwsh
+        run: |
+          $version = "0.1.${{ github.run_number }}"
+          "version=$version" >> $env:GITHUB_OUTPUT
+          Write-Host "Version $version"
+
+      - name: Test
+        run: dotnet test src/LinkControl.slnx -c Release
+
+      - name: Publish (self-contained, win-x64)
+        shell: pwsh
+        run: |
+          $pubArgs = @('-c', 'Release', '-r', 'win-x64', '--self-contained',
+                       '-p:Version=${{ steps.ver.outputs.version }}', '-p:DebugType=none', '-o', 'out/publish')
+          dotnet publish src/LinkControl.App/LinkControl.App.csproj @pubArgs
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          dotnet publish src/LinkControl.Cli/LinkControl.Cli.csproj @pubArgs
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          foreach ($f in 'out/publish/LinkControl.exe', 'out/publish/linkctl.exe', 'out/publish/PawnIO/PawnIO_setup.exe') {
+            if (-not (Test-Path $f)) { throw "Missing from publish output: $f" }
+          }
+
+      - name: Install Inno Setup
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress }
+          if (-not (Test-Path $iscc)) { throw "Inno Setup not found at $iscc" }
+
+      - name: Build installer
+        shell: pwsh
+        run: |
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" `
+            "/DAppVersion=${{ steps.ver.outputs.version }}" `
+            "/DSourceDir=$PWD\out\publish" `
+            installer\LinkControl.iss
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+
+      - name: Checksum
+        shell: pwsh
+        run: |
+          $setup = Get-Item out/installer/LinkControl-*-setup.exe
+          "$((Get-FileHash $setup -Algorithm SHA256).Hash.ToLower())  $($setup.Name)" |
+            Set-Content out/installer/SHA256SUMS.txt -Encoding ascii
+          Get-Content out/installer/SHA256SUMS.txt
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ steps.ver.outputs.version }}
+          name: LinkControl ${{ steps.ver.outputs.version }}
+          target_commitish: ${{ github.sha }}
+          generate_release_notes: true
+          body: |
+            Windows installer for LinkControl ${{ steps.ver.outputs.version }} (x64, self-contained, no .NET install needed).
+
+            - Download `LinkControl-${{ steps.ver.outputs.version }}-setup.exe` and run it. Setup asks for administrator rights.
+            - Quit iCUE first, or tick the setup option that stops its services.
+            - The installer isn't code-signed yet, so Windows SmartScreen may warn you. Choose **More info → Run anyway**.
+            - Verify the download with `SHA256SUMS.txt`.
+          files: |
+            out/installer/LinkControl-*-setup.exe
+            out/installer/SHA256SUMS.txt
