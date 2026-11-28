@@ -1,4 +1,4 @@
-﻿<Window x:Class="LinkControl.App.MainWindow"
+<Window x:Class="LinkControl.App.MainWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:local="clr-namespace:LinkControl.App"
@@ -367,8 +367,9 @@
                                                             </DataTemplate>
                                                         </ItemsControl.ItemTemplate>
                                                     </ItemsControl>
-                                                    <TextBlock Text="{Binding ShortName}" HorizontalAlignment="Center" Margin="0,8,0,0" FontWeight="SemiBold"/>
-                                                    <TextBlock Text="{Binding ChannelText}" Style="{StaticResource Label}" HorizontalAlignment="Center"/>
+                                                    <TextBlock Text="{Binding ShortName}" HorizontalAlignment="Center" Margin="4,8,4,0" FontWeight="SemiBold"
+                                                               TextTrimming="CharacterEllipsis" ToolTip="{Binding Name}"/>
+                                                    <TextBlock Text="{Binding ChannelText}" Style="{StaticResource Label}" HorizontalAlignment="Center" Margin="4,0" TextTrimming="CharacterEllipsis"/>
                                                 </StackPanel>
                                             </Border>
                                         </DataTemplate>

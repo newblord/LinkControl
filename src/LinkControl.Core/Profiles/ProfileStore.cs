@@ -11,7 +11,7 @@ public sealed class ProfileStore
 
     public ProfileStore(string? root = null)
     {
-        _root = root ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "LinkControl");
+        _root = root ?? AppPaths.DataDir;
         _profileDir = Path.Combine(_root, "profiles");
         _settingsPath = Path.Combine(_root, "settings.json");
         Directory.CreateDirectory(_profileDir);

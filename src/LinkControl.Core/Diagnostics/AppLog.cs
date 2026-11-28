@@ -28,8 +28,7 @@ public static class AppLog
 
     public static event Action<LogEntry>? Written;
 
-    public static string Directory => _dirOverride ?? Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "LinkControl", "logs");
+    public static string Directory => _dirOverride ?? Path.Combine(AppPaths.DataDir, "logs");
 
     public static string CurrentFile => Path.Combine(Directory, $"linkcontrol-{DateTime.Now:yyyyMMdd}.log");
 

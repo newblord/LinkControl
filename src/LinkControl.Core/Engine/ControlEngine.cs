@@ -416,10 +416,19 @@ public sealed class ControlEngine : IDisposable
             }
         }
         lock (_deviceLock) controllers = _controllers.ToList();
-        _probeTemps = controllers
-            .SelectMany(kv => kv.Value.C.Probes
-                .Where(p => kv.Value.Status?.Temps.ContainsKey(p.Id) == true)
-                .Select(p => new SensorValue(p.Id, p.Name, kv.Value.C.Name, kv.Value.Status!.Temps[p.Id])))
+        // Device temperatures usable as curve sources ("Custom sensor"): LINK devices with a sensor (QX fans,
+        // AIO / pump coolant, CPU blocks) and controller probes. Ids are stable per device serial.
+        var linkTemps = hub?.Devices
+            .Select(d => (d, t: _readings.GetValueOrDefault(d.Channel)?.TempC))
+            .Where(x => x.t is not null)
+            .Select(x => new SensorValue($"link:{x.d.Serial}",
+                $"{x.d.Name.Replace("iCUE LINK ", "")}{(x.d.Model.IsPump ? " coolant" : "")} (ch {x.d.Channel})", "iCUE LINK", x.t!.Value))
+            ?? [];
+        _probeTemps = linkTemps
+            .Concat(controllers
+                .SelectMany(kv => kv.Value.C.Probes
+                    .Where(p => kv.Value.Status?.Temps.ContainsKey(p.Id) == true)
+                    .Select(p => new SensorValue(p.Id, p.Name, kv.Value.C.Name, kv.Value.Status!.Temps[p.Id]))))
             .ToList();
 
         // LINK coolant first; otherwise the liquid sensor of a Commander CORE AIO.
@@ -585,7 +594,7 @@ public sealed class ControlEngine : IDisposable
             hub is not null, hub?.Name ?? "No LINK hub found", hub?.Firmware ?? "",
             devices, _psu is null ? null : _psuName, _psuStatus,
             sensors?.CpuTemp, sensors?.GpuTemp, sensors?.CpuLoad, sensors?.GpuLoad, coolant,
-            [.. sensors?.Temperatures ?? [], .. _probeTemps],
+            [.. _probeTemps, .. sensors?.Temperatures ?? []],
             fail.Count > 0, fail.Count > 0 ? string.Join("; ", fail.Distinct()) : null,
             profile.Name,
             sensors?.Cpu, sensors?.Gpu, sensors?.Memory, sensors?.Hardware ?? [],

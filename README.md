@@ -10,12 +10,25 @@ CPU or GPU temperature, runs RGB effects, and shows live system sensors on a coc
 > supported by Corsair. "Corsair", "iCUE" and "iCUE LINK" are trademarks of Corsair Gaming, Inc. and are used
 > here only to describe compatible hardware.
 
+![Home screen](docs/screenshots/home.png)
+
+<p>
+  <img src="docs/screenshots/cooling.png" width="49%" alt="Cooling: fan curve editor">
+  <img src="docs/screenshots/lighting.png" width="49%" alt="Lighting: effects and live LED preview">
+</p>
+<p>
+  <img src="docs/screenshots/power.png" width="49%" alt="Power: HXi PSU monitoring">
+  <img src="docs/screenshots/system.png" width="49%" alt="System: CPU, GPU and sensors">
+</p>
+
+<sub>Screenshots are from demo mode (<code>--demo</code>), which simulates the hardware.</sub>
+
 ## Features
 
 | Screen | What it does |
 |---|---|
 | **Home** | Ring gauges for coolant, GPU, CPU and system power. Fan and pump output bars, fail-safe status, and every LINK device with its speed, duty and live LED colours. |
-| **Cooling** | Curve, Fixed or Max mode for all fans, all pumps, or individual devices. Curves can follow coolant, CPU, GPU, CPU/GPU max, PSU temperature or any hardware sensor. Drag-to-edit curve editor with a live operating point, plus Quiet, Balanced and Performance presets. |
+| **Cooling** | Curve, Fixed or Max mode for all fans, all pumps, or individual devices. Curves can follow coolant, CPU, GPU, CPU/GPU max, PSU temperature or any sensor: system sensors, QX fan and other LINK device temperatures, or Commander temperature probes. Drag-to-edit curve editor with a live operating point, plus Quiet, Balanced and Performance presets. |
 | **Lighting** | Static, Breathing, Color shift, Rainbow, Rainbow wave (spans the whole chain), Color wave, Spinner, Marquee and Temperature effects. Colour wheel, up to 8 colours, brightness, speed and per-device overrides. |
 | **Power** | PSU load, efficiency and temperature gauges. Per-rail voltage, current and power, estimated draw from the wall, uptime, and the PSU fan in hardware, fixed or curve mode. |
 | **System** | CPU (temperature, package power, clocks, voltage, load), GPU (core and hot-spot temperature, memory temperature, power, clocks, fan, VRAM), RAM, and a live table of every sensor with min and max. |
@@ -26,7 +39,7 @@ CPU or GPU temperature, runs RGB effects, and shows live system sensors on a coc
 
 **iCUE LINK System Hub** (USB `1B1C:0C3F`) and the devices on its chain:
 
-- Fans: QX RGB, LX RGB, RX RGB, RX RGB MAX, RX, RX MAX. Temperature is shown for fans that have a sensor (QX).
+- Fans: QX RGB, LX RGB, RX RGB, RX RGB MAX, RX, RX MAX. Fans with a temperature sensor (QX) show it and can use it as a curve source.
 - AIO coolers: H100i, H115i, H150i, H170i, TITAN 240, 280, 360 and 420, with coolant temperature and pump control
 - Custom loop: XD5 ELITE, XD6 ELITE, XC7 ELITE, XG3 HYBRID, XG7 RGB
 - Detected but not yet configurable: iCUE LINK Adapter, Commander DUO, LCD screen module
@@ -210,6 +223,11 @@ one is out you get a tray notification, and Settings and the tray menu offer **I
 Turn on **Install updates automatically** to skip the question. The check only sends a request to the public GitHub
 API (with a `LinkControl/<version>` user agent). Copies built from source can't update themselves; the button opens the
 release page instead.
+
+## Data folder
+
+Settings, profiles and logs live in `%AppData%\LinkControl`. Set the `LINKCONTROL_DATA_DIR` environment variable to use
+another folder instead, for example for a portable setup or for trying things out without touching your profiles.
 
 ## Logs and problem reports
 
