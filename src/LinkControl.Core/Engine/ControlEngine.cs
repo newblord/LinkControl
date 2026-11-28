@@ -1,4 +1,4 @@
-﻿using System.Collections.Concurrent;
+using System.Collections.Concurrent;
 using LinkControl.Core.Devices;
 using LinkControl.Core.Devices.Controllers;
 using LinkControl.Core.Devices.Link;
@@ -71,6 +71,7 @@ public sealed class ControlEngine : IDisposable
     private readonly Dictionary<string, ControllerSlot> _controllers = [];
     private IReadOnlyList<SensorValue> _probeTemps = [];
     private Dictionary<string, int> _ledCounts;
+    private bool _coreLighting;
 
     private sealed class ControllerSlot(ICoolingController controller)
     {
@@ -88,6 +89,7 @@ public sealed class ControlEngine : IDisposable
         _demo = demo ?? settings.DemoMode;
         _criticalC = settings.CriticalCoolantC;
         _ledCounts = new(settings.ArgbLedCounts);
+        _coreLighting = settings.CommanderCoreLighting;
     }
 
     public event Action<EngineSnapshot>? Updated;
@@ -119,8 +121,32 @@ public sealed class ControlEngine : IDisposable
     public void ApplySettings(AppSettings s)
     {
         _criticalC = s.CriticalCoolantC;
-        _ledCounts = new(s.ArgbLedCounts);
+        lock (_deviceLock)
+        {
+            // LED counts apply live to ports the device can't detect.
+            _ledCounts = new(s.ArgbLedCounts);
+            foreach (var slot in _controllers.Values)
+                foreach (var ch in slot.C.Channels.Where(c => c.Kind == LinkKind.LedStrip))
+                    if (_ledCounts.TryGetValue(ch.Id, out var n) && n != ch.LedCount)
+                    {
+                        slot.C.SetLedCount(ch.Id, n);
+                        slot.LastFrame = null;
+                    }
+
+            // Switching Commander CORE lighting needs a reconnect; the cooling loop reopens it within 5 s.
+            if (s.CommanderCoreLighting != _coreLighting)
+            {
+                _coreLighting = s.CommanderCoreLighting;
+                foreach (var key in _controllers.Keys.Where(IsCommanderCore).ToList()) DisconnectController(key);
+                Log($"Commander CORE lighting {(_coreLighting ? "on" : "off")}");
+            }
+        }
+        _lightingDirty = true;
     }
+
+    private static bool IsCommanderCore(string key) =>
+        int.TryParse(key.Split(':')[0], System.Globalization.NumberStyles.HexNumber, null, out var pid)
+        && ControllerCatalog.Find(pid)?.Family == ControllerFamily.CommanderCore;
 
     /// <summary>Re-open the hardware sensors, e.g. after the PawnIO driver was installed.</summary>
     public void ReloadSensors()
@@ -270,7 +296,7 @@ public sealed class ControlEngine : IDisposable
             ICoolingController? c = null;
             try
             {
-                c = ControllerFactory.Create(device, model, serial, id => _ledCounts.TryGetValue(id, out var n) ? n : null);
+                c = ControllerFactory.Create(device, model, serial, id => _ledCounts.TryGetValue(id, out var n) ? n : null, _coreLighting);
                 c.Open();
                 AddController(key, c);
             }
@@ -581,7 +607,7 @@ public sealed class ControlEngine : IDisposable
             try
             {
                 var profile = Volatile.Read(ref _profile);
-                var ports = slot.C.Channels.Where(c => c.Kind == LinkKind.LedStrip && c.LedCount > 0).ToList();
+                var ports = slot.C.Channels.Where(c => c.LedCount > 0).ToList();
                 int total = ports.Sum(c => c.LedCount), offset = 0;
                 var colors = new Dictionary<string, Rgb[]>();
                 var frame = new byte[total * 3];

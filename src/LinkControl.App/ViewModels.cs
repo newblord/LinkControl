@@ -34,6 +34,7 @@ public sealed class DeviceVm : Observable
         Serial = s.Serial;
         Name = s.Name;
         Kind = s.Kind;
+        LedCount = s.LedCount;
         HasSpeed = s.Kind is LinkKind.Fan or LinkKind.AioPump or LinkKind.Pump;
         IsPump = s.Kind is LinkKind.AioPump or LinkKind.Pump;
         bool link = s.Parent == "iCUE LINK";
@@ -51,6 +52,7 @@ public sealed class DeviceVm : Observable
     public string ShortName { get; }
     public string ChannelText { get; }
     public LinkKind Kind { get; }
+    public int LedCount { get; }
     public bool HasSpeed { get; }
     public bool IsPump { get; }
     public string Sub { get; }

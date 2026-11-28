@@ -120,6 +120,25 @@ public class CommanderCoreProtocolTests
     }
 
     [Fact]
+    public void Parses_led_counts_only_for_connected_ports()
+    {
+        // pump: connected, 29 LEDs; fan 1: connected, 34; fan 2: status 3 (nothing), count ignored
+        var counts = CommanderCoreProtocol.ParseLedCounts([3, 0x02, 0x00, 29, 0, 0x02, 0x00, 34, 0, 0x03, 0x00, 8, 0]);
+        Assert.Equal([29, 34, 0], counts);
+    }
+
+    [Fact]
+    public void Color_packets_carry_header_once_and_continue()
+    {
+        var rgb = Enumerable.Range(0, 200).Select(i => (byte)i).ToArray();
+        var packets = CommanderCoreProtocol.ColorPackets(rgb, 93);
+        Assert.Equal(3, packets.Count);                                     // 6 header + 200 data = 206 bytes
+        Assert.Equal(new byte[] { 0x06, 0x00, 202, 0, 0, 0, 0x12, 0x00 }, packets[0][..8]);
+        Assert.Equal(new byte[] { 0x07, 0x00 }, packets[1][..2]);
+        Assert.Equal(206, packets.Sum(p => p.Length - 2));
+    }
+
+    [Fact]
     public void Read_rejects_wrong_data_type()
     {
         Assert.Throws<IOException>(() => CommanderCoreProtocol.ParseRead([0x00, 0x08, 0x00, 0x10, 0x00, 1], CommanderCoreProtocol.TypeSpeeds));
@@ -169,6 +188,44 @@ public class CommanderCoreDriverTests
     }
 
     [Fact]
+    public void Core_lighting_holds_software_mode_and_releases_on_close()
+    {
+        var dev = new FakeCommanderCore();
+        var c = new CommanderCore(dev, ControllerCatalog.Find(0x0C1C)!, "XYZ", softwareLighting: true);
+        c.Open();
+        Assert.True(c.SupportsLighting);
+        Assert.Equal(29, c.Channels.Single(ch => ch.IsPump).LedCount);
+        Assert.Equal(34, c.Channels.Single(ch => ch.Id == "XYZ:fan1").LedCount);
+
+        var red = Enumerable.Repeat(new Rgb(255, 0, 0), 34).ToArray();
+        c.WriteColors(new Dictionary<string, Rgb[]> { ["XYZ:fan1"] = red });
+        Assert.False(dev.Asleep);                                            // held in software mode
+        // pump (29 black) + fan1 (34 red) + fan3 (0 LEDs): fan1 starts after the pump's 29 LEDs
+        Assert.Equal((29 + 34) * 3, dev.Colors.Length);
+        Assert.Equal(new byte[] { 0, 0, 0, 255, 0, 0 }, dev.Colors[(28 * 3)..(30 * 3)]);
+
+        c.SetDuties(new Dictionary<string, int> { ["XYZ:fan1"] = 55 });
+        Assert.False(dev.Asleep);                                            // speed writes don't drop software mode
+        Assert.Equal(55, dev.Endpoint(0x18)[3]);                              // software speed: count, ch, mode, duty
+        Assert.Equal(55, dev.Endpoint(0x61)[3]);                              // and the hardware table as a fallback
+
+        c.Close();
+        Assert.True(dev.Asleep);
+    }
+
+    [Fact]
+    public void Core_without_lighting_never_streams_colors()
+    {
+        var dev = new FakeCommanderCore();
+        var c = new CommanderCore(dev, ControllerCatalog.Find(0x0C1C)!, "XYZ");
+        c.Open();
+        Assert.False(c.SupportsLighting);
+        c.WriteColors(new Dictionary<string, Rgb[]> { ["XYZ:fan1"] = [new Rgb(1, 2, 3)] });
+        Assert.Empty(dev.Colors);
+        Assert.True(dev.Asleep);
+    }
+
+    [Fact]
     public void Core_xt_has_no_pump()
     {
         var c = new CommanderCore(new FakeCommanderCore(), ControllerCatalog.Find(0x0C2A)!, "XT");
@@ -187,7 +244,12 @@ public class CommanderCoreDriverTests
             [0x1A] = [0x09, 0x00, 7, 0x07, 0x07, 0x01, 0x07, 0x01, 0x01, 0x01],                    // pump, fan1, fan3 connected
             [0x60] = [0x03, 0x00, 7, 2, 2, 2, 2, 2, 2, 2],
             [0x61] = [0x04, 0x00, 7, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+            [0x20] = [0x0F, 0x00, 7, 2, 0, 29, 0, 2, 0, 34, 0, 3, 0, 0, 0, 3, 0, 0, 0, 3, 0, 0, 0, 3, 0, 0, 0, 3, 0, 0, 0],
+            [0x18] = [0x07, 0x00, 0],
         };
+        private List<byte> _colors = [];
+        /// <summary>RGB bytes of the last colour frame (without the length/type header).</summary>
+        public byte[] Colors => _colors.Count > 6 ? _colors.ToArray()[6..] : [];
         private byte _mode;
         private byte[] _reply = [];
         public bool Asleep { get; private set; } = true;
@@ -210,6 +272,14 @@ public class CommanderCoreDriverTests
                 case 0x02: r = [0x00, cmd, 0x00, 2, 10, 219]; break;
                 case 0x0D: Assert.False(Asleep); _mode = m[3]; break;
                 case 0x08: r = [0x00, cmd, 0x00, .. _endpoints[_mode]]; break;
+                case 0x06 when _mode == 0x22:
+                    Assert.False(Asleep);
+                    _colors = [.. m[3..]];
+                    break;
+                case 0x07:
+                    Assert.Equal(0x22, _mode);
+                    _colors.AddRange(m[3..].ToArray());
+                    break;
                 case 0x06:
                     Assert.False(Asleep);
                     int len = m[3] | m[4] << 8;                       // data + 2 type bytes

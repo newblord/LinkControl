@@ -81,6 +81,8 @@ public sealed class CommanderPro : ICoolingController
 {
     public const int DefaultLedCount = 30;
     public const int ExitFanDuty = 60;
+    /// <summary>Per port; the device addresses LEDs with a byte offset in packets of 50.</summary>
+    public const int MaxLeds = 204;
 
     private readonly IHidTransport _io;
     private readonly ControllerModel _model;
@@ -128,7 +130,7 @@ public sealed class CommanderPro : ICoolingController
         for (int p = 0; p < _model.LedPorts; p++)
         {
             string id = $"{Serial}:led{p + 1}";
-            int leds = Math.Clamp(_ledCount(id) ?? DefaultLedCount, 0, 204);
+            int leds = Math.Clamp(_ledCount(id) ?? DefaultLedCount, 0, MaxLeds);
             channels.Add(new(id, p + 1, $"RGB port {p + 1}", LinkKind.LedStrip, leds, MinDuty: 0));
         }
         _channels = channels;
@@ -176,6 +178,13 @@ public sealed class CommanderPro : ICoolingController
                 foreach (var packet in CommanderProProtocol.DirectPackets((byte)(ch.Index - 1), leds))
                     Exchange(packet);
         Exchange(CommanderProProtocol.LedCommit, 0xFF);
+    }
+
+    public void SetLedCount(string channelId, int count)
+    {
+        lock (_lock)
+            _channels = _channels.Select(c => c.Id == channelId && c.Kind == LinkKind.LedStrip
+                ? c with { LedCount = Math.Clamp(count, 0, MaxLeds) } : c).ToList();
     }
 
     public void Close()

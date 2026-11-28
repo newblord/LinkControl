@@ -307,6 +307,14 @@
                                 <StackPanel>
                                     <TextBlock Text="Apply to" Style="{StaticResource Label}" Margin="0,0,0,5"/>
                                     <ComboBox x:Name="LightTarget" SelectionChanged="LightTarget_SelectionChanged"/>
+                                    <!-- Commander PRO / Lighting Node ports can't detect what is plugged in. -->
+                                    <StackPanel x:Name="LedCountPanel" Visibility="Collapsed">
+                                        <TextBlock x:Name="LedCountLabel" Text="LEDs on this port" Style="{StaticResource FieldLabel}"/>
+                                        <Slider x:Name="LedCountSlider" Minimum="1" Maximum="204" SmallChange="1" LargeChange="8" TickFrequency="1" IsSnapToTickEnabled="True"
+                                                ValueChanged="LedCount_ValueChanged" PreviewMouseUp="LedCount_Commit" KeyUp="LedCount_Commit"/>
+                                        <TextBlock Style="{StaticResource Label}" TextWrapping="Wrap" Margin="0,4,0,0"
+                                                   Text="This port can't detect what's connected. Add up the LEDs of everything on it, e.g. LL fan 16, QL fan 34, HD fan 12, ML PRO fan 4."/>
+                                    </StackPanel>
                                     <CheckBox x:Name="LightOverride" Style="{StaticResource Toggle}" Content="Separate lighting for this device" Margin="0,10,0,0"
                                               Checked="LightOverride_Changed" Unchecked="LightOverride_Changed"/>
                                     <StackPanel x:Name="LightEditor">
@@ -746,6 +754,8 @@
                                 <CheckBox x:Name="SetStartup" Style="{StaticResource Toggle}" Content="Start with Windows" ToolTip="Registers an elevated logon task in Task Scheduler" Click="SetStartup_Click"/>
                                 <CheckBox x:Name="SetMinimized" Style="{StaticResource Toggle}" Content="Start minimized to tray" Click="SetGeneric_Click"/>
                                 <CheckBox x:Name="SetDemo" Style="{StaticResource Toggle}" Content="Demo mode (restart required)" Click="SetGeneric_Click"/>
+                                <CheckBox x:Name="SetCoreLighting" Style="{StaticResource Toggle}" Content="Commander CORE lighting (experimental)" Click="SetGeneric_Click"
+                                          ToolTip="Let LinkControl drive the RGB of a Commander CORE / CORE XT / ST. This keeps the controller in software mode. Off: it keeps the lighting saved in it."/>
                                 <TextBlock x:Name="SetCriticalLabel" Text="Critical coolant temperature" Style="{StaticResource FieldLabel}"/>
                                 <Slider x:Name="SetCritical" Minimum="45" Maximum="65" TickFrequency="1" IsSnapToTickEnabled="True" ValueChanged="SetCritical_ValueChanged"/>
                                 <TextBlock Text="Devices" Style="{StaticResource FieldLabel}"/>

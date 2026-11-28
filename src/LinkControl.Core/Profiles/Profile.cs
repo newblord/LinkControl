@@ -1,4 +1,4 @@
-﻿using System.Text.Json;
+using System.Text.Json;
 using System.Text.Json.Serialization;
 
 namespace LinkControl.Core.Profiles;
@@ -101,6 +101,11 @@ public sealed class AppSettings
     /// These controllers can't detect what is plugged in; ports not listed use 30 LEDs.
     /// </summary>
     public Dictionary<string, int> ArgbLedCounts { get; set; } = [];
+    /// <summary>
+    /// Drive Commander CORE / CORE XT / ST lighting from LinkControl (experimental). Off: the controller keeps the
+    /// lighting saved in it and LinkControl only sets fan and pump speeds.
+    /// </summary>
+    public bool CommanderCoreLighting { get; set; }
 }
 
 public static class Defaults

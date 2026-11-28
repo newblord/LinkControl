@@ -42,6 +42,8 @@ public interface ICoolingController : IDisposable
     void SetDuties(IReadOnlyDictionary<string, int> duties);
     /// <summary>Colours per ARGB channel id. Must be called at least every few seconds to keep software lighting.</summary>
     void WriteColors(IReadOnlyDictionary<string, Rgb[]> colors);
+    /// <summary>Change the LED count of an ARGB port the device can't detect itself. Ignored by devices that report it.</summary>
+    void SetLedCount(string channelId, int count);
     /// <summary>Leave the device in a safe state that does not need LinkControl running.</summary>
     void Close();
 }

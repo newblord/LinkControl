@@ -26,7 +26,7 @@ public sealed class SimulatedController : ICoolingController
     public string Name => "Commander PRO (demo)";
     public string Firmware => "0.9.214";
     public string Serial => "SIM-CPRO-0001";
-    public IReadOnlyList<ControllerChannel> Channels { get; }
+    public IReadOnlyList<ControllerChannel> Channels { get; private set; }
     public IReadOnlyList<ControllerProbe> Probes { get; }
     public bool SupportsLighting => true;
 
@@ -45,6 +45,9 @@ public sealed class SimulatedController : ICoolingController
     }
 
     public void WriteColors(IReadOnlyDictionary<string, Rgb[]> colors) { }
+    public void SetLedCount(string channelId, int count) =>
+        Channels = Channels.Select(c => c.Id == channelId && c.Kind == LinkKind.LedStrip ? c with { LedCount = count } : c).ToList();
+
     public void Close() { }
     public void Dispose() { }
 }

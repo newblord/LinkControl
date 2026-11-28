@@ -35,7 +35,8 @@ public partial class MainWindow : Window
         _loading = true;
         InitializeComponent();
         DeviceList.ItemsSource = _devices;
-        LightPreview.ItemsSource = _devices;
+        // Preview only devices with LEDs (Commander PRO fan headers, RX fans without RGB, ...).
+        LightPreview.ItemsSource = new System.Windows.Data.ListCollectionView(_devices) { Filter = o => o is DeviceVm { LedCount: > 0 } };
         LightColors.ItemsSource = _colors;
 
         _saveTimer = new() { Interval = TimeSpan.FromMilliseconds(400) };
@@ -124,7 +125,7 @@ public partial class MainWindow : Window
         DashStateText.Foreground = s.FailSafe ? Theme.Red : s.AnyCoolingConnected ? Theme.Green : Theme.Amber;
 
         // --- Devices (update in place to keep the UI calm)
-        var key = string.Join(",", s.Devices.Select(d => d.Serial));
+        var key = string.Join(",", s.Devices.Select(d => $"{d.Serial}/{d.LedCount}"));
         if (key != _deviceKey)
         {
             _deviceKey = key;
@@ -670,6 +671,13 @@ public partial class MainWindow : Window
         bool isDevice = t?.Kind == "device";
         LightOverride.Visibility = isDevice ? Visibility.Visible : Visibility.Collapsed;
         LightOverride.IsChecked = isDevice && _app.ActiveProfile.LightingOverrides.ContainsKey(t!.Serial!);
+        var port = isDevice ? _snap?.Devices.FirstOrDefault(d => d.Serial == t!.Serial && d.Kind == Core.Devices.Link.LinkKind.LedStrip) : null;
+        LedCountPanel.Visibility = port is null ? Visibility.Collapsed : Visibility.Visible;
+        if (port is not null)
+        {
+            LedCountSlider.Value = Math.Max(1, port.LedCount);
+            LedCountLabel.Text = $"LEDs on this port: {port.LedCount}";
+        }
         var s = CurrentLighting();
         bool editable = s is not null;
         LightEditor.IsEnabled = editable;
@@ -737,6 +745,21 @@ public partial class MainWindow : Window
     }
 
     private void LightTarget_SelectionChanged(object sender, SelectionChangedEventArgs e) { if (!_loading) LoadLightingUi(); }
+
+    private void LedCount_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (!_loading) LedCountLabel.Text = $"LEDs on this port: {LedCountSlider.Value:0}";
+    }
+
+    // Saved when the drag or key press ends, so the device list isn't rebuilt on every step.
+    private void LedCount_Commit(object sender, RoutedEventArgs e)
+    {
+        if (_loading || LightTarget.SelectedItem is not Target { Kind: "device", Serial: { } id }) return;
+        int n = (int)LedCountSlider.Value;
+        if (_app.Settings.ArgbLedCounts.TryGetValue(id, out var old) && old == n) return;
+        _app.Settings.ArgbLedCounts[id] = n;
+        _app.SaveSettings();
+    }
 
     private void LightOverride_Changed(object sender, RoutedEventArgs e)
     {
@@ -870,6 +893,7 @@ public partial class MainWindow : Window
         SetStartup.IsChecked = s.StartWithWindows;
         SetMinimized.IsChecked = s.StartMinimized;
         SetDemo.IsChecked = s.DemoMode;
+        SetCoreLighting.IsChecked = s.CommanderCoreLighting;
         SetCritical.Value = s.CriticalCoolantC;
         SetCriticalLabel.Text = $"Critical coolant temperature: {s.CriticalCoolantC:0} °C";
         _loading = false;
@@ -879,6 +903,7 @@ public partial class MainWindow : Window
     {
         _app.Settings.StartMinimized = SetMinimized.IsChecked == true;
         _app.Settings.DemoMode = SetDemo.IsChecked == true;
+        _app.Settings.CommanderCoreLighting = SetCoreLighting.IsChecked == true;
         _app.SaveSettings();
     }
 

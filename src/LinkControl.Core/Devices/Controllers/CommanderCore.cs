@@ -33,6 +33,17 @@ public static class CommanderCoreProtocol
     public static readonly byte[] TypeHwSpeedMode = [0x03, 0x00];
     public static readonly byte[] TypeHwFixedPercent = [0x04, 0x00];
 
+    // Software mode (used only while LinkControl drives the lighting). Speed and colour formats are the
+    // same as the iCUE LINK hub's, which shares this protocol family.
+    public static readonly byte[] ModeLedCount = [0x20];
+    public static readonly byte[] TypeLedCount = [0x0F, 0x00];
+    public static readonly byte[] ModeSwSpeed = [0x18];
+    public static readonly byte[] TypeSwSpeed = [0x07, 0x00];
+    public static readonly byte[] ModeColor = [0x22];
+    public static readonly byte[] TypeColor = [0x12, 0x00];
+    public static readonly byte[] CmdWriteColorNext = [0x07, 0x00];
+    public const ushort LedPortConnected = 0x0002;
+
     public const byte SpeedModeFixedPercent = 0x00;
     public const byte FanConnected = 0x07;
 
@@ -84,6 +95,34 @@ public static class CommanderCoreProtocol
         return Enumerable.Range(0, n).Select(i => 1 + i < data.Length && data[1 + i] == FanConnected).ToArray();
     }
 
+    /// <summary>LED counts per channel: count, then per channel u16 LE status (2 = LEDs connected) and u16 LE LED count.</summary>
+    public static int[] ParseLedCounts(byte[] data)
+    {
+        int n = data.Length > 0 ? data[0] : 0;
+        var result = new int[n];
+        for (int i = 0; i < n; i++)
+        {
+            int o = 1 + i * 4;
+            if (o + 3 >= data.Length) break;
+            int status = data[o] | data[o + 1] << 8;
+            result[i] = status == LedPortConnected ? data[o + 2] | data[o + 3] << 8 : 0;
+        }
+        return result;
+    }
+
+    /// <summary>
+    /// Colour write as command packets (without the 0x08 prefix): the first carries the length header and data type,
+    /// the rest continue it. <paramref name="maxData"/> is the room left in a report after prefix and command bytes.
+    /// </summary>
+    public static List<byte[]> ColorPackets(ReadOnlySpan<byte> rgb, int maxData)
+    {
+        var payload = WritePayload(TypeColor, rgb);
+        var packets = new List<byte[]>();
+        for (int o = 0; o < payload.Length; o += maxData)
+            packets.Add([.. (o == 0 ? CmdWrite : CmdWriteColorNext), .. payload.AsSpan(o, Math.Min(maxData, payload.Length - o))]);
+        return packets;
+    }
+
     /// <summary>Speed-mode table with the given channels switched to fixed percent.</summary>
     public static byte[] WithFixedMode(byte[] current, IEnumerable<int> channels)
     {
@@ -111,7 +150,9 @@ public static class CommanderCoreProtocol
 
 /// <summary>
 /// Commander CORE (ships with Elite Capellix / Elite LCD AIOs: pump + 6 fans), Commander ST, and Commander CORE XT (6 fans).
-/// Fans and pump only; their ARGB keeps running the lighting stored in the device.
+/// Lighting is optional (<c>softwareLighting</c>): when on, the device is kept in software mode so LinkControl can stream
+/// colours, and fan/pump speeds are sent as software commands too. When off, it only wakes for each transaction and the
+/// ARGB keeps running the lighting stored in the device.
 /// </summary>
 public sealed class CommanderCore : ICoolingController
 {
@@ -128,12 +169,16 @@ public sealed class CommanderCore : ICoolingController
     private DateTime _lastWrite;
     private bool _closed;
     private bool _controlled;   // only park the device if LinkControl actually changed its speeds
+    private readonly bool _softwareLighting;
+    private int[] _ledCounts = [];
+    private bool _awake;        // held in software mode for lighting
 
-    public CommanderCore(IHidTransport io, ControllerModel model, string serial)
+    public CommanderCore(IHidTransport io, ControllerModel model, string serial, bool softwareLighting = false)
     {
         _io = io;
         _model = model;
         Serial = serial;
+        _softwareLighting = softwareLighting;
     }
 
     public string Name => _model.Name;
@@ -142,7 +187,7 @@ public sealed class CommanderCore : ICoolingController
     public IReadOnlyList<ControllerChannel> Channels => _channels;
     public IReadOnlyList<ControllerProbe> Probes => _probes.Select(p => p.Probe).ToList();
     private string LiquidId => $"{Serial}:liquid";
-    public bool SupportsLighting => false;
+    public bool SupportsLighting => _softwareLighting && _ledCounts.Any(n => n > 0);
 
     public void Open() => Session(() =>
     {
@@ -152,6 +197,13 @@ public sealed class CommanderCore : ICoolingController
         try { connected = CommanderCoreProtocol.ParseConnected(ReadEndpoint(CommanderCoreProtocol.ModeConnected, CommanderCoreProtocol.TypeConnected)); }
         catch (IOException) { connected = speeds.Select(s => s > 0).ToArray(); }
 
+        if (_softwareLighting)
+        {
+            try { _ledCounts = CommanderCoreProtocol.ParseLedCounts(ReadEndpoint(CommanderCoreProtocol.ModeLedCount, CommanderCoreProtocol.TypeLedCount)); }
+            catch (IOException) { _ledCounts = []; }
+        }
+        int Leds(int i) => i < _ledCounts.Length ? _ledCounts[i] : 0;
+
         var channels = new List<ControllerChannel>();
         for (int i = 0; i < speeds.Length; i++)
         {
@@ -160,8 +212,8 @@ public sealed class CommanderCore : ICoolingController
             if (!pump && !(i < connected.Length && connected[i]) && speeds[i] == 0) continue;
             int number = _model.HasPump ? i : i + 1;
             channels.Add(pump
-                ? new($"{Serial}:pump", i, "Pump", LinkKind.AioPump, 0, MinPumpDuty)
-                : new($"{Serial}:fan{number}", i, $"Fan {number}", LinkKind.Fan, 0, MinDuty: 20));
+                ? new($"{Serial}:pump", i, "Pump", LinkKind.AioPump, Leds(i), MinPumpDuty)
+                : new($"{Serial}:fan{number}", i, $"Fan {number}", LinkKind.Fan, Leds(i), MinDuty: 20));
         }
         _channels = channels;
 
@@ -201,6 +253,15 @@ public sealed class CommanderCore : ICoolingController
             if (duties.TryGetValue(ch.Id, out var d)) byIndex[ch.Index] = Math.Clamp(d, ch.MinDuty, 100);
         if (byIndex.Count == 0) return;
         _controlled = true;
+        // While held in software mode the device takes software speed commands, sent every tick as a keepalive.
+        // The hardware table below is still kept current so the fans hold their speed if software mode times out.
+        if (_awake)
+        {
+            var sw = byIndex.ToDictionary(kv => (byte)kv.Key, kv => (byte)kv.Value);
+            // Best effort: if the firmware rejects it, the hardware table written below still sets the speed.
+            try { lock (_lock) WriteEndpoint(CommanderCoreProtocol.ModeSwSpeed, CommanderCoreProtocol.TypeSwSpeed, LinkProtocol.SpeedData(sw)); }
+            catch (IOException) { }
+        }
         // Duties live in device RAM; rewrite only on change, plus a periodic refresh.
         bool changed = byIndex.Count != _lastWritten.Count || byIndex.Any(kv => _lastWritten.GetValueOrDefault(kv.Key, -1) != kv.Value);
         if (!changed && DateTime.UtcNow - _lastWrite < TimeSpan.FromSeconds(30)) return;
@@ -209,7 +270,38 @@ public sealed class CommanderCore : ICoolingController
         _lastWrite = DateTime.UtcNow;
     }
 
-    public void WriteColors(IReadOnlyDictionary<string, Rgb[]> colors) { }
+    public void WriteColors(IReadOnlyDictionary<string, Rgb[]> colors)
+    {
+        if (!SupportsLighting) return;
+        // All LED-bearing channels in index order; unknown or missing channels stay black.
+        var rgb = new byte[_ledCounts.Sum() * 3];
+        int offset = 0;
+        for (int i = 0; i < _ledCounts.Length; i++)
+        {
+            var ch = _channels.FirstOrDefault(c => c.Index == i);
+            if (ch is not null && colors.TryGetValue(ch.Id, out var leds))
+                for (int j = 0; j < Math.Min(leds.Length, _ledCounts[i]); j++)
+                    (rgb[offset + j * 3], rgb[offset + j * 3 + 1], rgb[offset + j * 3 + 2]) = (leds[j].R, leds[j].G, leds[j].B);
+            offset += _ledCounts[i] * 3;
+        }
+
+        lock (_lock)
+        {
+            if (!_awake)
+            {
+                Send(CommanderCoreProtocol.CmdWake);
+                _awake = true;
+                _controlled = true;
+            }
+            // Data reads share the endpoint handle, so reopen the colour endpoint for every frame.
+            Send(CommanderCoreProtocol.CmdReset);
+            Send(CommanderCoreProtocol.CmdSetMode, CommanderCoreProtocol.ModeColor);
+            foreach (var packet in CommanderCoreProtocol.ColorPackets(rgb, _io.OutputLength - 3))
+                Send(packet[..2], packet[2..]);
+        }
+    }
+
+    public void SetLedCount(string channelId, int count) { }   // reported by the device
 
     public void Close()
     {
@@ -217,6 +309,12 @@ public sealed class CommanderCore : ICoolingController
         _closed = true;
         var park = _channels.ToDictionary(c => c.Index, c => c.IsPump ? ExitPumpDuty : ExitFanDuty);
         try { Session(() => WriteFixed(park)); } catch { }
+        // Leave software mode so the device's stored lighting comes back.
+        lock (_lock)
+        {
+            if (_awake) { try { Send(CommanderCoreProtocol.CmdSleep); } catch { } }
+            _awake = false;
+        }
     }
 
     public void Dispose()
@@ -237,11 +335,15 @@ public sealed class CommanderCore : ICoolingController
             CommanderCoreProtocol.WithDuties(fixedPct, duties));
     }
 
-    /// <summary>Wake the device, run the transaction, and always put it back to sleep (hardware mode).</summary>
+    /// <summary>
+    /// Wake the device, run the transaction, and put it back to sleep (hardware mode).
+    /// While held awake for lighting, just run the transaction.
+    /// </summary>
     private void Session(Action body)
     {
         lock (_lock)
         {
+            if (_awake) { body(); return; }
             Send(CommanderCoreProtocol.CmdWake);
             try { body(); }
             finally { try { Send(CommanderCoreProtocol.CmdSleep); } catch { } }

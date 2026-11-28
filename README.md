@@ -44,11 +44,13 @@ Controller fans and pumps appear on the Home and Cooling screens like LINK devic
 Their temperature probes show up as curve sources (choose **Custom sensor**). On exit, controller fans are parked at a fixed
 60% and Commander CORE pumps at 100%, because these devices keep the last speed they were given.
 
-- **ARGB LED counts:** Commander PRO and Lighting Node ports can't detect what is plugged in. Each port is driven as 30 LEDs
-  unless you set its count in `%AppData%\LinkControl\settings.json`, for example
-  `"ArgbLedCounts": { "<serial>:led1": 16, "<serial>:led2": 40 }` (run `linkctl controllers` to see the ids).
-- **Commander CORE family lighting** is left to the controller (whatever was saved to it in iCUE); only fans and pump are
-  controlled for now.
+- **ARGB LED counts:** Commander PRO and Lighting Node ports can't detect what is plugged in, so each port starts at 30 LEDs.
+  Pick the port on the **Lighting** screen and set **LEDs on this port** to the total of everything on it (LL fan 16,
+  QL fan 34, HD fan 12, ML PRO fan 4). Changes apply immediately and are saved in `settings.json` (`ArgbLedCounts`).
+- **Commander CORE family lighting** is off by default, so the controller keeps the lighting saved in it. Turn on
+  **Commander CORE lighting (experimental)** in Settings to drive it from LinkControl. This keeps the controller in
+  software mode; LED counts come from the controller, and fan/pump speeds are sent both as software commands and as the
+  controller's own fixed-speed table, so they hold if software mode drops. Turning it off hands the lighting back.
 
 **Power supplies** over USB: HX750i, HX850i, HX1000i, HX1200i, HX1000i (2022), HX1500i (2022), HX1200i (ATX 3.1),
 RM650i, RM750i, RM850i, RM1000i.
@@ -181,7 +183,6 @@ iscc /DAppVersion=0.2.0 /DSourceDir=$PWD\out\publish installer\LinkControl.iss  
 
 - LCD pump-cap screens
 - iCUE LINK Adapter and Commander DUO sub-device configuration
-- Commander CORE / CORE XT / ST lighting, and a UI for ARGB LED counts
 - Pre-LINK AIOs (Hydro Platinum / PRO XT, Hydro v2) and RGB memory
 - Keyboards, mice and headsets
 - Code signing for the installer
