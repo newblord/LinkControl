@@ -1,0 +1,30 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <ProjectReference Include="..\LinkControl.Core\LinkControl.Core.csproj" />
+  </ItemGroup>
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <UseWPF>true</UseWPF>
+    <UseWindowsForms>true</UseWindowsForms>
+    <AssemblyName>LinkControl</AssemblyName>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <NoWarn>$(NoWarn);WPF0001</NoWarn>
+  </PropertyGroup>
+
+  <!-- Official signed PawnIO installer (GPL-2.0, https://github.com/namazso/PawnIO), shipped unmodified and run only when the user asks. -->
+  <ItemGroup Condition="Exists('..\..\third_party\PawnIO\PawnIO_setup.exe')">
+    <None Include="..\..\third_party\PawnIO\PawnIO_setup.exe" Link="PawnIO\PawnIO_setup.exe" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\third_party\PawnIO\README.md" Link="PawnIO\README.md" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Remove="System.Windows.Forms" />
+    <Using Remove="System.Drawing" />
+  </ItemGroup>
+
+</Project>

@@ -1,0 +1,904 @@
+﻿using System.Collections.ObjectModel;
+using System.ComponentModel;
+using System.Diagnostics;
+using System.Text.RegularExpressions;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
+using LinkControl.App.Controls;
+using LinkControl.Core.Engine;
+using LinkControl.Core.Lighting;
+using LinkControl.Core.Profiles;
+using LinkControl.Core.Sensors;
+using Forms = System.Windows.Forms;
+
+namespace LinkControl.App;
+
+public partial class MainWindow : Window
+{
+    private const string TaskName = "LinkControl";
+    private readonly App _app = App.Current;
+    private readonly ObservableCollection<DeviceVm> _devices = [];
+    private readonly ObservableCollection<ColorVm> _colors = [];
+    private readonly List<Rgb> _wheel = [];
+    private bool _loading;
+    private string _deviceKey = "";
+    private string _sensorKey = "";
+    private int _colorSlot;
+    private EngineSnapshot? _snap;
+    private readonly System.Windows.Threading.DispatcherTimer _saveTimer;
+
+    public MainWindow()
+    {
+        // Control events (e.g. Slider.ValueChanged) fire during XAML load; ignore them until we're built.
+        _loading = true;
+        InitializeComponent();
+        DeviceList.ItemsSource = _devices;
+        LightPreview.ItemsSource = _devices;
+        LightColors.ItemsSource = _colors;
+
+        _saveTimer = new() { Interval = TimeSpan.FromMilliseconds(400) };
+        _saveTimer.Tick += (_, _) => { _saveTimer.Stop(); _app.ProfileEdited(); };
+
+        CoolSource.ItemsSource = Enum.GetValues<SensorSource>();
+        LightEffect.ItemsSource = Enum.GetValues<LightingEffect>();
+        LightSource.ItemsSource = Enum.GetValues<SensorSource>();
+        PsuCurveSource.ItemsSource = Enum.GetValues<SensorSource>().Where(s => s != SensorSource.Custom).ToList();
+
+        // Colour wheel: 12 hues plus white.
+        for (int i = 0; i < 12; i++) _wheel.Add(Rgb.FromHsv(i * 30));
+        _wheel.Add(new Rgb(255, 255, 255));
+        ColorWheel.Segments = _wheel.Select(c => new RingSegment(BrushOf(c))).ToList();
+        ColorWheel.SegmentClicked += WheelClicked;
+        ProfileRing.SegmentClicked += i => { if (i < _app.Profiles.Count) _app.SetActiveProfile(_app.Profiles[i]); };
+        _loading = false;
+
+        CoolCurve.Changed += Edited;
+        PsuCurve.Changed += Edited;
+
+        RefreshProfileLists();
+        RebuildTargets([]);
+        LoadSettingsUi();
+
+        _app.Engine.Updated += OnSnapshot;
+        _app.Engine.Logged += line => Dispatcher.BeginInvoke(() => AppendLog(line));
+        foreach (var line in _app.Engine.LogLines) AppendLog(line);
+        if (_app.Engine.Latest is { } s) OnSnapshot(s);
+    }
+
+    protected override void OnClosing(CancelEventArgs e)
+    {
+        // Closing the window keeps LinkControl running in the tray.
+        e.Cancel = true;
+        Hide();
+    }
+
+    private static SolidColorBrush BrushOf(Rgb c)
+    {
+        var b = new SolidColorBrush(Color.FromRgb(c.R, c.G, c.B));
+        b.Freeze();
+        return b;
+    }
+
+    // ================================================================= snapshot -> UI
+
+    private void OnSnapshot(EngineSnapshot s) => Dispatcher.BeginInvoke(() => Render(s));
+
+    private void Render(EngineSnapshot s)
+    {
+        _snap = s;
+        HubStatusText.Text = s.HubConnected ? $"{s.HubName} · firmware {s.HubFirmware} · {s.Devices.Count} devices" : s.HubName;
+        HubDot.Fill = s.HubConnected ? Theme.Green : Theme.Red;
+        double critical = _app.Settings.CriticalCoolantC;
+
+        // --- Dashboard gauges
+        SetTempGauge(GCoolant, s.CoolantTemp, critical - 15, critical - 5, "0.0");
+        CoolantSub.Text = $"critical at {critical:0} °C";
+        SetTempGauge(GGpu, s.GpuTemp, 70, 83, "0");
+        GpuSub.Text = s.GpuLoad is { } gl ? $"{gl:0}% load" : "";
+        SetTempGauge(GCpu, s.CpuTemp, 75, 88, "0");
+        CpuSub.Text = (s.CpuLoad is { } cl ? $"{cl:0}% load" : "")
+                      + (s.CpuTemp is null ? (s.PawnIoInstalled ? " · no sensor" : " · install driver in System") : "")
+                      + (s.Cpu?.PackagePower is { } cpw ? $" · {cpw:0} W" : "");
+        double rated = RatedWatts(s.PsuName);
+        if (s.Psu is { } p)
+        {
+            GPsu.Maximum = rated;
+            GPsu.Value = p.OutputWatts;
+            GPsu.Text = $"{p.OutputWatts:0}W";
+            GPsu.SubText = $"of {rated:0} W";
+            PsuSub.Text = p.InputWatts is { } pin ? $"{pin:0} W from wall · {p.EfficiencyPercent:0}% eff." : $"{p.InputVolts:0} V input";
+        }
+        else { GPsu.Value = 0; GPsu.Text = "–"; GPsu.SubText = null; PsuSub.Text = "no PSU"; }
+
+        FailSafeBanner.Visibility = s.FailSafe ? Visibility.Visible : Visibility.Collapsed;
+        FailSafeText.Text = $"Fail-safe active: {s.FailSafeReason}";
+        DashProfileText.Text = s.ProfileName;
+        DashStateText.Text = s.FailSafe ? "Fail-safe active" : s.HubConnected ? "All systems normal" : "Waiting for hardware";
+        DashStateText.Foreground = s.FailSafe ? Theme.Red : s.HubConnected ? Theme.Green : Theme.Amber;
+
+        // --- Devices (update in place to keep the UI calm)
+        var key = string.Join(",", s.Devices.Select(d => d.Serial));
+        if (key != _deviceKey)
+        {
+            _deviceKey = key;
+            _devices.Clear();
+            foreach (var d in s.Devices) _devices.Add(new DeviceVm(d));
+            RebuildTargets(s.Devices);
+        }
+        else for (int i = 0; i < s.Devices.Count; i++) _devices[i].Update(s.Devices[i]);
+        NoDevicesText.Visibility = s.HubConnected ? Visibility.Collapsed : Visibility.Visible;
+
+        var fans = _devices.Where(d => d.HasSpeed && !d.IsPump).ToList();
+        var pumps = _devices.Where(d => d.IsPump).ToList();
+        double fanDuty = fans.Count > 0 ? fans.Average(d => d.DutyValue) : 0;
+        double pumpDuty = pumps.Count > 0 ? pumps.Average(d => d.DutyValue) : 0;
+        FanMeter.Value = fanDuty;
+        PumpMeter.Value = pumpDuty;
+        FanText.Text = fans.Count > 0 ? $"{fans.Count} fans · {fanDuty:0}% · {fans.Where(f => f.RpmValue is not null).Select(f => f.RpmValue!.Value).DefaultIfEmpty().Average():N0} rpm" : "no fans";
+        PumpText.Text = pumps.Count > 0 ? $"{pumpDuty:0}% · {pumps[0].Rpm}" : "no pump";
+
+        // --- Cooling ring
+        CoolRing.Value = fanDuty;
+        CoolRing.InnerValue = pumpDuty;
+        CoolRing.Text = $"{fanDuty:0}%";
+        CoolRing.SubText = s.CoolantTemp is { } ct ? $"at {ct:0.0} °C" : "no coolant sensor";
+        CoolRingFans.Text = $"Fans {fanDuty:0}%";
+        CoolRingPump.Text = $"Pump {pumpDuty:0}%";
+
+        // --- Sensor list for custom sources
+        var sensorKey = string.Join(",", s.Temperatures.Select(t => t.Id));
+        if (sensorKey != _sensorKey)
+        {
+            _sensorKey = sensorKey;
+            var opts = s.Temperatures.Select(t => new SensorOption(t.Id, $"{t.Hardware} · {t.Name}")).ToList();
+            _loading = true;
+            CoolCustomSensor.ItemsSource = opts;
+            LightCustomSensor.ItemsSource = opts;
+            _loading = false;
+            LoadCoolingUi();
+            LoadLightingUi();
+        }
+
+        if (CurrentCooling() is { } cs) CoolCurve.SetLive(ResolveTemp(cs.Source, cs.CustomSensorId, s));
+        PsuCurve.SetLive(ResolveTemp(_app.ActiveProfile.Psu.Curve.Source, null, s));
+
+        RenderPsu(s, rated);
+        RenderSettingsStatus(s);
+        RenderSystem(s);
+    }
+
+    // ================================================================= system
+
+    private readonly ObservableCollection<SensorGroupVm> _sensorGroups = [];
+    private readonly Dictionary<string, SensorRowVm> _sensorRows = [];
+    private string _hardwareKey = "";
+    private bool _installingPawnIo;
+
+    private static readonly string[] KindOrder =
+        ["Temperature", "Load", "Clock", "Power", "Voltage", "Current", "Fan", "Control", "Data", "SmallData", "Throughput"];
+
+    private void RenderSystem(EngineSnapshot s)
+    {
+        if (SensorGroups.ItemsSource is null) SensorGroups.ItemsSource = _sensorGroups;
+        PawnIoBanner.Visibility = s.PawnIoInstalled || _app.IsDemo ? Visibility.Collapsed : Visibility.Visible;
+
+        // CPU
+        var cpu = s.Cpu;
+        SysCpuName.Text = cpu?.Name ?? "CPU";
+        SetTempGauge(SysCpuTemp, cpu?.Temp, 75, 88, "0");
+        SysCpuTemp.SubText = cpu?.Temp is null ? (s.PawnIoInstalled ? "no sensor" : "needs PawnIO") : null;
+        SysCpuLabels.Text = string.Join("\n", "Package power", "Avg clock", "Max clock", "Core voltage");
+        SysCpuValues.Text = string.Join("\n",
+            cpu?.PackagePower is { } pw ? $"{pw:0.0} W" : "–",
+            cpu?.AvgClock is { } ac ? $"{ac:N0} MHz" : "–",
+            cpu?.MaxClock is { } mc ? $"{mc:N0} MHz" : "–",
+            cpu?.CoreVoltage is { } cv ? $"{cv:0.000} V" : "–");
+        SysCpuLoad.Value = cpu?.Load ?? 0;
+        SysCpuLoadText.Text = cpu?.Load is { } l ? $"{l:0}%" : "–";
+
+        // GPU: outer ring core temp, inner ring hot spot
+        var gpu = s.Gpu;
+        SysGpuName.Text = gpu?.Name ?? "GPU";
+        SetTempGauge(SysGpuTemp, gpu?.Temp, 70, 83, "0");
+        SysGpuTemp.InnerValue = gpu?.HotSpot ?? 0;
+        SysGpuTemp.SubText = gpu?.HotSpot is { } hs ? $"hot spot {hs:0}°" : null;
+        SysGpuLabels.Text = string.Join("\n", "Load", "Power", "Core clock", "Memory clock", "Memory temp", "Fan");
+        SysGpuValues.Text = string.Join("\n",
+            gpu?.Load is { } gl ? $"{gl:0}%" : "–",
+            gpu?.Power is { } gp ? $"{gp:0.0} W" : "–",
+            gpu?.CoreClock is { } cc ? $"{cc:N0} MHz" : "–",
+            gpu?.MemoryClock is { } mm ? $"{mm:N0} MHz" : "–",
+            gpu?.MemoryTemp is { } mt ? $"{mt:0} °C" : "–",
+            gpu?.FanRpm is { } fr ? $"{fr:N0} rpm" + (gpu.FanPercent is { } fp ? $" · {fp:0}%" : "") : "–");
+        if (gpu?.VramUsedMb is { } used && gpu.VramTotalMb is { } total && total > 0)
+        {
+            SysVram.Value = used / total * 100;
+            SysVramText.Text = $"{used / 1024:0.0} / {total / 1024:0.0} GB";
+        }
+        else { SysVram.Value = 0; SysVramText.Text = "–"; }
+
+        // Memory
+        if (s.Memory is { UsedGb: { } mu, AvailableGb: { } ma } m)
+        {
+            SysMem.Value = m.LoadPercent ?? mu / (mu + ma) * 100;
+            SysMem.Text = $"{SysMem.Value:0}%";
+            SysMemText.Text = $"{mu:0.0} / {mu + ma:0.0} GB";
+            SysMemSub.Text = $"{ma:0.0} GB available";
+        }
+        else { SysMem.Value = 0; SysMem.Text = "–"; SysMemText.Text = "–"; SysMemSub.Text = ""; }
+
+        // Driver
+        var ver = _app.IsDemo ? null : PawnIoDriver.InstalledVersion();
+        StatusRing(SysDriver, s.PawnIoInstalled, s.PawnIoInstalled ? "OK" : "–", warnOnly: true);
+        SysDriverText.Text = _app.IsDemo ? "Demo mode" : ver is not null ? $"Installed · {ver}" : "Not installed";
+        SysDriverSub.Text = ver is not null ? "CPU and motherboard sensors enabled" : "CPU temperature, power and motherboard sensors are off";
+
+        // Full sensor list: rebuild the structure only when the sensor set changes.
+        var key = string.Join("|", s.Hardware.Select(h => h.Name + ":" + h.Sensors.Count));
+        if (key != _hardwareKey)
+        {
+            _hardwareKey = key;
+            _sensorGroups.Clear();
+            _sensorRows.Clear();
+            foreach (var hw in s.Hardware)
+            {
+                var g = new SensorGroupVm(hw.Name, hw.Type);
+                foreach (var r in hw.Sensors.OrderBy(r => Array.IndexOf(KindOrder, r.Kind) is var i && i >= 0 ? i : 99).ThenBy(r => NaturalKey(r.Name)))
+                {
+                    var row = new SensorRowVm(r.Id, r.Name, r.Kind);
+                    _sensorRows[r.Id] = row;
+                    g.Rows.Add(row);
+                }
+                _sensorGroups.Add(g);
+            }
+        }
+        foreach (var hw in s.Hardware)
+            foreach (var r in hw.Sensors)
+                if (_sensorRows.TryGetValue(r.Id, out var row)) row.Update(r.Value, r.Min, r.Max);
+        SensorCountText.Text = $"{_sensorRows.Count} sensors on {_sensorGroups.Count} devices";
+    }
+
+    /// <summary>Sort key that orders "Core #2" before "Core #10" (numbers padded to 6 digits).</summary>
+    private static string NaturalKey(string s) => Regex.Replace(s, @"\d+", m => m.Value.PadLeft(6, '0'));
+
+    private async void InstallPawnIo_Click(object sender, RoutedEventArgs e)
+    {
+        if (_installingPawnIo) return;
+        var installer = PawnIoDriver.BundledInstaller();
+        if (installer is null)
+        {
+            if (MessageBox.Show("The PawnIO installer isn't bundled with this build. Open pawnio.eu to download it?", "LinkControl",
+                    MessageBoxButton.YesNo) == MessageBoxResult.Yes)
+                Process.Start(new ProcessStartInfo(PawnIoDriver.ProjectUrl) { UseShellExecute = true });
+            return;
+        }
+
+        if (MessageBox.Show(
+                "This opens the official PawnIO 2.2.0 setup (signed by namazso).\n\n" +
+                "PawnIO is a free, open-source driver that lets LinkControl read CPU temperature, power and clocks, " +
+                "and your motherboard's sensors. You can uninstall it later from Windows Settings → Apps.\n\nContinue?",
+                "Install CPU sensor driver", MessageBoxButton.OKCancel, MessageBoxImage.Information) != MessageBoxResult.OK)
+            return;
+
+        _installingPawnIo = true;
+        try
+        {
+            bool ok = await PawnIoDriver.RunInstallerAsync(installer);
+            if (ok)
+            {
+                _app.Engine.ReloadSensors();
+                MessageBox.Show("PawnIO is installed. CPU and motherboard sensors will appear within a few seconds.", "LinkControl");
+            }
+            else MessageBox.Show("PawnIO wasn't installed. You can try again at any time.", "LinkControl");
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show("Couldn't run the PawnIO installer:\n" + ex.Message, "LinkControl");
+        }
+        finally { _installingPawnIo = false; }
+    }
+
+    private static void SetTempGauge(RingGauge g, double? t, double warm, double hot, string fmt)
+    {
+        g.Value = t ?? 0;
+        g.Text = t is { } v ? v.ToString(fmt) + "°" : "–";
+        g.Fill = Theme.ForTemp(t, warm, hot);
+        g.Dashed = t is null;
+    }
+
+    private static double RatedWatts(string? psuName)
+    {
+        var m = psuName is null ? null : Regex.Match(psuName, @"(\d{3,4})i");
+        return m is { Success: true } ? double.Parse(m.Groups[1].Value) : 1000;
+    }
+
+    private static double? ResolveTemp(SensorSource src, string? id, EngineSnapshot s) => src switch
+    {
+        SensorSource.Coolant => s.CoolantTemp,
+        SensorSource.Cpu => s.CpuTemp,
+        SensorSource.Gpu => s.GpuTemp,
+        SensorSource.CpuGpuMax => Math.Max(s.CpuTemp ?? 0, s.GpuTemp ?? 0),
+        SensorSource.PsuTemp => s.Psu?.CaseTempC,
+        SensorSource.Custom => s.Temperatures.FirstOrDefault(t => t.Id == id)?.Value,
+        _ => null,
+    };
+
+    private void RenderPsu(EngineSnapshot s, double rated)
+    {
+        var p = s.Psu;
+        PsuNone.Visibility = p is null ? Visibility.Visible : Visibility.Collapsed;
+        PsuPanel.Visibility = p is null ? Visibility.Collapsed : Visibility.Visible;
+        PsuName.Text = s.PsuName ?? "Power supply";
+        if (p is null) return;
+
+        double load = p.OutputWatts / rated * 100;
+        GLoad.Value = load;
+        GLoad.Text = $"{load:0}%";
+        GLoad.SubText = $"{p.OutputWatts:0} W";
+        GEff.Value = p.EfficiencyPercent ?? 0;
+        GEff.Text = p.EfficiencyPercent is { } e ? $"{e:0}%" : "–";
+        GEff.SubText = p.InputWatts is { } w ? $"{w:0} W in" : null;
+        SetTempGauge(GPsuTemp, p.CaseTempC, 50, 60, "0");
+        GPsuTemp.SubText = $"VRM {p.VrmTempC:0}°";
+
+        var railV = new[] { Rail0V, Rail1V, Rail2V };
+        var railS = new[] { Rail0S, Rail1S, Rail2S };
+        for (int i = 0; i < 3 && i < p.Rails.Count; i++)
+        {
+            railV[i].Text = $"{p.Rails[i].Volts:0.00} V";
+            railS[i].Text = $"{p.Rails[i].Amps:0.00} A · {p.Rails[i].Watts:0.0} W";
+        }
+
+        PsuLabels.Text = string.Join("\n", "Input", "From wall", "Fan", "Fan mode", "+12V OCP", "Uptime", "Lifetime");
+        PsuValues.Text = string.Join("\n",
+            $"{p.InputVolts:0.0} V",
+            p.InputWatts is { } pin ? $"{pin:0} W (estimated)" : "–",
+            $"{p.FanRpm:0} rpm",
+            p.FanSoftwareMode ? "software" : "hardware",
+            p.MultiRailOcp ? "multi-rail" : "single-rail",
+            $"{(int)p.Uptime.TotalDays} d {p.Uptime.Hours} h",
+            $"{p.TotalUptime.TotalHours:N0} h");
+    }
+
+    private void RenderSettingsStatus(EngineSnapshot s)
+    {
+        StatusRing(GHub, s.HubConnected, s.HubConnected ? "OK" : "–");
+        StatusRing(GPsuStat, s.Psu is not null, s.Psu is not null ? "OK" : "–");
+        StatusRing(GCpuSensor, s.CpuTemp is not null, s.CpuTemp is { } c ? $"{c:0}°" : "–", warnOnly: true);
+        GCritical.Value = _app.Settings.CriticalCoolantC;
+        GCritical.Text = $"{_app.Settings.CriticalCoolantC:0}°";
+        SetDevicesText.Text = (s.HubConnected ? $"{s.HubName}, firmware {s.HubFirmware}\n" : "LINK hub: not connected\n")
+                              + (s.PsuName ?? "PSU: not connected")
+                              + (_app.IsDemo ? "\n(demo mode: simulated hardware)" : "");
+    }
+
+    private static void StatusRing(RingGauge g, bool ok, string text, bool warnOnly = false)
+    {
+        g.Value = ok ? 100 : 0;
+        g.Fill = ok ? Theme.Green : warnOnly ? Theme.Amber : Theme.Red;
+        g.Track = ok ? Theme.Track : warnOnly ? Theme.Amber : Theme.Red;
+        g.Dashed = !ok;
+        g.Text = text;
+    }
+
+    private void AppendLog(string line)
+    {
+        LogBox.AppendText(line + Environment.NewLine);
+        if (LogBox.LineCount > 400) LogBox.Text = string.Join(Environment.NewLine, LogBox.Text.Split(Environment.NewLine).TakeLast(300));
+        LogBox.ScrollToEnd();
+    }
+
+    // ================================================================= profiles
+
+    public void OnActiveProfileChanged()
+    {
+        RefreshProfileLists();
+        LoadCoolingUi();
+        LoadLightingUi();
+        LoadPsuUi();
+    }
+
+    private void RefreshProfileLists()
+    {
+        _loading = true;
+        HeaderProfileCombo.ItemsSource = null;
+        HeaderProfileCombo.ItemsSource = _app.Profiles;
+        HeaderProfileCombo.SelectedItem = _app.ActiveProfile;
+        _loading = false;
+
+        var palette = new Brush[] { Theme.Cyan, Theme.Green, Theme.Amber };
+        ProfileRing.Segments = _app.Profiles.Select((p, i) => new RingSegment(palette[i % palette.Length], p.Name)).ToList();
+        ProfileRing.SelectedIndex = _app.Profiles.IndexOf(_app.ActiveProfile);
+        ProfileRing.CenterText = _app.ActiveProfile.Name;
+        ProfileRing.CenterSubText = "active";
+        ProfileRing.Refresh();
+        RenderProfileSummary();
+    }
+
+    private void RenderProfileSummary()
+    {
+        var p = _app.ActiveProfile;
+        (SumFans.Text, SumFansSub.Text) = Describe(p.Fans);
+        (SumPump.Text, SumPumpSub.Text) = Describe(p.Pumps);
+        if (p.CoolingOverrides.Count > 0) SumFansSub.Text += $" · {p.CoolingOverrides.Count} device override(s)";
+        SumLight.Text = $"{p.Lighting.Effect} · {p.Lighting.Brightness}%";
+        SumLightColors.Children.Clear();
+        foreach (var hex in p.Lighting.Colors)
+            SumLightColors.Children.Add(new System.Windows.Shapes.Ellipse { Width = 16, Height = 16, Margin = new Thickness(0, 0, 5, 0), Fill = BrushOf(Rgb.Parse(hex)) });
+        SumPsu.Text = p.Psu.FanMode.ToString();
+        SumPsuSub.Text = p.Psu.FanMode switch
+        {
+            PsuFanMode.Fixed => $"{p.Psu.FixedDuty}%",
+            PsuFanMode.Curve => $"follows {p.Psu.Curve.Source}",
+            _ => "PSU's own zero-RPM curve",
+        };
+
+        static (string, string) Describe(CoolingSettings c) => c.Mode switch
+        {
+            CoolingMode.Fixed => ("Fixed", $"{c.FixedDuty}%"),
+            CoolingMode.Max => ("Max", "100% always"),
+            _ => ("Curve", $"follows {c.Source} · {c.Points.Count} points"),
+        };
+    }
+
+    private void HeaderProfileCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_loading || HeaderProfileCombo.SelectedItem is not Profile p || p == _app.ActiveProfile) return;
+        _app.SetActiveProfile(p);
+    }
+
+    private void ProfileNew_Click(object sender, RoutedEventArgs e)
+    {
+        var p = new Profile { Name = UniqueName("New profile") };
+        _app.Store.Save(p);
+        _app.ReloadProfiles();
+        _app.SetActiveProfile(_app.Profiles.First(x => x.Name == p.Name));
+    }
+
+    private void ProfileDuplicate_Click(object sender, RoutedEventArgs e)
+    {
+        var p = _app.ActiveProfile.Clone();
+        p.Name = UniqueName(_app.ActiveProfile.Name + " copy");
+        _app.Store.Save(p);
+        _app.ReloadProfiles();
+        _app.SetActiveProfile(_app.Profiles.First(x => x.Name == p.Name));
+    }
+
+    private void ProfileDelete_Click(object sender, RoutedEventArgs e)
+    {
+        var p = _app.ActiveProfile;
+        if (_app.Profiles.Count <= 1) { MessageBox.Show("Keep at least one profile.", "LinkControl"); return; }
+        if (MessageBox.Show($"Delete profile \"{p.Name}\"?", "LinkControl", MessageBoxButton.YesNo) != MessageBoxResult.Yes) return;
+        _app.Store.Delete(p.Name);
+        _app.ReloadProfiles();
+        _app.SetActiveProfile(_app.Profiles[0]);
+    }
+
+    private void ProfileRename_Click(object sender, RoutedEventArgs e)
+    {
+        var name = ProfileRenameBox.Text.Trim();
+        if (name.Length == 0 || _app.Profiles.Any(x => x.Name.Equals(name, StringComparison.OrdinalIgnoreCase))) return;
+        _app.Store.Rename(_app.ActiveProfile, name);
+        _app.ReloadProfiles();
+        _app.SetActiveProfile(_app.Profiles.First(x => x.Name == name));
+        ProfileRenameBox.Text = "";
+    }
+
+    private string UniqueName(string baseName)
+    {
+        var name = baseName;
+        for (int i = 2; _app.Profiles.Any(p => p.Name.Equals(name, StringComparison.OrdinalIgnoreCase)); i++) name = $"{baseName} {i}";
+        return name;
+    }
+
+    private void OpenFolder_Click(object sender, RoutedEventArgs e) => App.OpenFolder(_app.Store.Root);
+
+    // ================================================================= targets
+
+    private void RebuildTargets(IReadOnlyList<DeviceState> devices)
+    {
+        static bool Speed(DeviceState d) => d.Kind is Core.Devices.Link.LinkKind.Fan or Core.Devices.Link.LinkKind.AioPump or Core.Devices.Link.LinkKind.Pump;
+        static bool Pump(DeviceState d) => d.Kind is Core.Devices.Link.LinkKind.AioPump or Core.Devices.Link.LinkKind.Pump;
+
+        var cool = new List<Target> { new("All fans", "fans"), new("All pumps", "pumps", IsPump: true) };
+        cool.AddRange(devices.Where(Speed).Select(d => new Target($"{d.Name} (ch {d.Channel})", "device", d.Serial, Pump(d))));
+        var light = new List<Target> { new("All devices", "all") };
+        light.AddRange(devices.Where(d => d.LedCount > 0).Select(d => new Target($"{d.Name} (ch {d.Channel})", "device", d.Serial)));
+
+        var prevCool = CoolTarget.SelectedItem as Target;
+        var prevLight = LightTarget.SelectedItem as Target;
+        _loading = true;
+        CoolTarget.ItemsSource = cool;
+        CoolTarget.SelectedItem = cool.FirstOrDefault(t => t == prevCool) ?? cool[0];
+        LightTarget.ItemsSource = light;
+        LightTarget.SelectedItem = light.FirstOrDefault(t => t == prevLight) ?? light[0];
+        _loading = false;
+        LoadCoolingUi();
+        LoadLightingUi();
+        LoadPsuUi();
+    }
+
+    // ================================================================= cooling
+
+    private CoolingSettings? CurrentCooling()
+    {
+        var p = _app.ActiveProfile;
+        return CoolTarget.SelectedItem switch
+        {
+            Target { Kind: "fans" } => p.Fans,
+            Target { Kind: "pumps" } => p.Pumps,
+            Target { Kind: "device", Serial: { } s } => p.CoolingOverrides.GetValueOrDefault(s),
+            _ => null,
+        };
+    }
+
+    private void LoadCoolingUi()
+    {
+        _loading = true;
+        var t = CoolTarget.SelectedItem as Target;
+        bool isDevice = t?.Kind == "device";
+        CoolOverride.Visibility = isDevice ? Visibility.Visible : Visibility.Collapsed;
+        CoolOverride.IsChecked = isDevice && _app.ActiveProfile.CoolingOverrides.ContainsKey(t!.Serial!);
+        var s = CurrentCooling();
+        CoolEditor.IsEnabled = s is not null;
+        // Device without override: show the group settings read-only.
+        s ??= t?.IsPump == true ? _app.ActiveProfile.Pumps : _app.ActiveProfile.Fans;
+
+        CoolModeCurve.IsChecked = s.Mode == CoolingMode.Curve;
+        CoolModeFixed.IsChecked = s.Mode == CoolingMode.Fixed;
+        CoolModeMax.IsChecked = s.Mode == CoolingMode.Max;
+        CoolSource.SelectedItem = s.Source;
+        CoolCustomSensor.SelectedItem = (CoolCustomSensor.ItemsSource as IEnumerable<SensorOption>)?.FirstOrDefault(o => o.Id == s.CustomSensorId);
+        CoolFixed.Value = s.FixedDuty;
+        CoolFixedLabel.Text = $"Fixed speed: {s.FixedDuty}%";
+        CoolCurve.MinDuty = t?.IsPump == true ? 50 : 20;
+        CoolCurve.Settings = s;
+        CoolCurve.IsEnabled = CoolEditor.IsEnabled;
+        UpdateCoolVisibility(s);
+        _loading = false;
+    }
+
+    private void UpdateCoolVisibility(CoolingSettings s)
+    {
+        CoolCurvePanel.Visibility = s.Mode == CoolingMode.Curve ? Visibility.Visible : Visibility.Collapsed;
+        CoolFixedPanel.Visibility = s.Mode == CoolingMode.Fixed ? Visibility.Visible : Visibility.Collapsed;
+        CoolCustomSensor.Visibility = s.Source == SensorSource.Custom ? Visibility.Visible : Visibility.Collapsed;
+        CoolCurve.Opacity = s.Mode == CoolingMode.Curve ? 1 : 0.35;
+    }
+
+    private void CoolTarget_SelectionChanged(object sender, SelectionChangedEventArgs e) { if (!_loading) LoadCoolingUi(); }
+
+    private void CoolOverride_Changed(object sender, RoutedEventArgs e)
+    {
+        if (_loading || CoolTarget.SelectedItem is not Target { Kind: "device", Serial: { } serial } t) return;
+        var p = _app.ActiveProfile;
+        if (CoolOverride.IsChecked == true) p.CoolingOverrides[serial] = Clone(t.IsPump ? p.Pumps : p.Fans);
+        else p.CoolingOverrides.Remove(serial);
+        LoadCoolingUi();
+        Edited();
+    }
+
+    private void CoolMode_Checked(object sender, RoutedEventArgs e)
+    {
+        if (_loading || CurrentCooling() is not { } s) return;
+        s.Mode = sender == CoolModeFixed ? CoolingMode.Fixed : sender == CoolModeMax ? CoolingMode.Max : CoolingMode.Curve;
+        UpdateCoolVisibility(s);
+        Edited();
+    }
+
+    private void CoolField_Changed(object sender, SelectionChangedEventArgs e)
+    {
+        if (_loading || CurrentCooling() is not { } s) return;
+        if (CoolSource.SelectedItem is SensorSource src) s.Source = src;
+        if (CoolCustomSensor.SelectedItem is SensorOption o) s.CustomSensorId = o.Id;
+        UpdateCoolVisibility(s);
+        CoolCurve.Settings = s;
+        Edited();
+    }
+
+    private void CoolFixed_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (_loading || CurrentCooling() is not { } s) return;
+        s.FixedDuty = (int)CoolFixed.Value;
+        CoolFixedLabel.Text = $"Fixed speed: {s.FixedDuty}%";
+        Edited();
+    }
+
+    private void CoolPreset_Click(object sender, RoutedEventArgs e)
+    {
+        if (CurrentCooling() is not { } s) return;
+        var preset = ((Button)sender).Tag as string switch
+        {
+            "Quiet" => Defaults.QuietFans(),
+            "Performance" => Defaults.PerformanceFans(),
+            "Pump" => Defaults.Pump(),
+            _ => Defaults.BalancedFans(),
+        };
+        s.Points = preset.Points;
+        s.Mode = CoolingMode.Curve;
+        LoadCoolingUi();
+        Edited();
+    }
+
+    private static CoolingSettings Clone(CoolingSettings s) => new()
+    {
+        Mode = s.Mode, FixedDuty = s.FixedDuty, Source = s.Source, CustomSensorId = s.CustomSensorId,
+        Points = s.Points.Select(p => new CurvePoint(p.Temp, p.Duty)).ToList(),
+    };
+
+    // ================================================================= lighting
+
+    private LightingSettings? CurrentLighting()
+    {
+        var p = _app.ActiveProfile;
+        return LightTarget.SelectedItem switch
+        {
+            Target { Kind: "all" } => p.Lighting,
+            Target { Kind: "device", Serial: { } s } => p.LightingOverrides.GetValueOrDefault(s),
+            _ => null,
+        };
+    }
+
+    private void LoadLightingUi()
+    {
+        _loading = true;
+        var t = LightTarget.SelectedItem as Target;
+        bool isDevice = t?.Kind == "device";
+        LightOverride.Visibility = isDevice ? Visibility.Visible : Visibility.Collapsed;
+        LightOverride.IsChecked = isDevice && _app.ActiveProfile.LightingOverrides.ContainsKey(t!.Serial!);
+        var s = CurrentLighting();
+        bool editable = s is not null;
+        LightEditor.IsEnabled = editable;
+        ColorWheel.IsEnabled = editable;
+        s ??= _app.ActiveProfile.Lighting;
+
+        LightEffect.SelectedItem = s.Effect;
+        _colors.Clear();
+        foreach (var c in s.Colors) _colors.Add(new ColorVm(c));
+        _colorSlot = Math.Clamp(_colorSlot, 0, Math.Max(0, _colors.Count - 1));
+        LightSpeed.Value = s.Speed;
+        LightBrightness.Value = s.Brightness;
+        LightSource.SelectedItem = s.Source;
+        LightCustomSensor.SelectedItem = (LightCustomSensor.ItemsSource as IEnumerable<SensorOption>)?.FirstOrDefault(o => o.Id == s.CustomSensorId);
+        LightTempLow.Value = s.TempLow;
+        LightTempHigh.Value = s.TempHigh;
+        UpdateLightReadouts(s);
+        UpdateLightVisibility(s);
+        SelectSlot(_colorSlot);
+        _loading = false;
+    }
+
+    private void UpdateLightReadouts(LightingSettings s)
+    {
+        GBright.Value = s.Brightness;
+        GBright.Text = $"{s.Brightness}%";
+        GSpeed.Value = s.Speed;
+        GSpeed.Text = s.Speed.ToString();
+        LightRangeLabel.Text = $"Range: {s.TempLow:0} °C → {s.TempHigh:0} °C (first → last color)";
+    }
+
+    private void UpdateLightVisibility(LightingSettings s)
+    {
+        LightTempPanel.Visibility = s.Effect == LightingEffect.Temperature ? Visibility.Visible : Visibility.Collapsed;
+        LightCustomSensor.Visibility = s.Source == SensorSource.Custom ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void SelectSlot(int index)
+    {
+        _colorSlot = index;
+        for (int i = 0; i < _colors.Count; i++) _colors[i].IsSelected = i == index;
+        var hex = index < _colors.Count ? _colors[index].Hex : "#FFFFFF";
+        var rgb = Rgb.Parse(hex);
+        LightHex.Text = rgb.ToHex();
+        ColorWheel.CenterFill = BrushOf(rgb);
+        ColorWheel.CenterText = rgb.ToHex();
+        ColorWheel.SelectedIndex = _wheel.IndexOf(rgb);
+        ColorWheel.Refresh();
+    }
+
+    private void SetSlotColor(Rgb c)
+    {
+        if (CurrentLighting() is not { } s || _colorSlot >= _colors.Count) return;
+        _colors[_colorSlot].Hex = c.ToHex();
+        s.Colors = _colors.Select(x => Rgb.Parse(x.Hex).ToHex()).ToList();
+        SelectSlot(_colorSlot);
+        Edited();
+    }
+
+    private void WheelClicked(int i) { if (i < _wheel.Count) SetSlotColor(_wheel[i]); }
+
+    private void ColorSlot_Click(object sender, RoutedEventArgs e)
+    {
+        if (((Button)sender).Tag is ColorVm c) SelectSlot(_colors.IndexOf(c));
+    }
+
+    private void LightTarget_SelectionChanged(object sender, SelectionChangedEventArgs e) { if (!_loading) LoadLightingUi(); }
+
+    private void LightOverride_Changed(object sender, RoutedEventArgs e)
+    {
+        if (_loading || LightTarget.SelectedItem is not Target { Kind: "device", Serial: { } serial }) return;
+        var p = _app.ActiveProfile;
+        if (LightOverride.IsChecked == true)
+        {
+            var g = p.Lighting;
+            p.LightingOverrides[serial] = new LightingSettings
+            {
+                Effect = g.Effect, Colors = [.. g.Colors], Speed = g.Speed, Brightness = g.Brightness,
+                Source = g.Source, CustomSensorId = g.CustomSensorId, TempLow = g.TempLow, TempHigh = g.TempHigh,
+            };
+        }
+        else p.LightingOverrides.Remove(serial);
+        LoadLightingUi();
+        Edited();
+    }
+
+    private void LightField_Changed(object sender, SelectionChangedEventArgs e)
+    {
+        if (_loading || CurrentLighting() is not { } s) return;
+        if (LightEffect.SelectedItem is LightingEffect fx) s.Effect = fx;
+        if (LightSource.SelectedItem is SensorSource src) s.Source = src;
+        if (LightCustomSensor.SelectedItem is SensorOption o) s.CustomSensorId = o.Id;
+        UpdateLightVisibility(s);
+        Edited();
+    }
+
+    private void LightSlider_Changed(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (_loading || CurrentLighting() is not { } s) return;
+        s.Speed = (int)LightSpeed.Value;
+        s.Brightness = (int)LightBrightness.Value;
+        s.TempLow = LightTempLow.Value;
+        s.TempHigh = Math.Max(LightTempHigh.Value, s.TempLow + 1);
+        UpdateLightReadouts(s);
+        Edited();
+    }
+
+    private void AddColor_Click(object sender, RoutedEventArgs e)
+    {
+        if (CurrentLighting() is not { } s || _colors.Count >= 8) return;
+        _colors.Add(new ColorVm(_colors.Count % 2 == 0 ? "#2EC5FF" : "#FF2E88"));
+        s.Colors = _colors.Select(x => x.Hex).ToList();
+        SelectSlot(_colors.Count - 1);
+        Edited();
+    }
+
+    private void RemoveColor_Click(object sender, RoutedEventArgs e)
+    {
+        if (CurrentLighting() is not { } s || _colors.Count <= 1 || _colorSlot >= _colors.Count) return;
+        _colors.RemoveAt(_colorSlot);
+        s.Colors = _colors.Select(x => x.Hex).ToList();
+        SelectSlot(Math.Min(_colorSlot, _colors.Count - 1));
+        Edited();
+    }
+
+    private void PickColor_Click(object sender, RoutedEventArgs e)
+    {
+        if (CurrentLighting() is null || _colorSlot >= _colors.Count) return;
+        var rgb = Rgb.Parse(_colors[_colorSlot].Hex);
+        using var dlg = new Forms.ColorDialog { FullOpen = true, Color = System.Drawing.Color.FromArgb(rgb.R, rgb.G, rgb.B) };
+        if (dlg.ShowDialog() == Forms.DialogResult.OK) SetSlotColor(new Rgb(dlg.Color.R, dlg.Color.G, dlg.Color.B));
+    }
+
+    private void ColorHex_LostFocus(object sender, RoutedEventArgs e)
+    {
+        if (_loading || _colorSlot >= _colors.Count) return;
+        var rgb = Rgb.Parse(LightHex.Text.StartsWith('#') ? LightHex.Text : "#" + LightHex.Text);
+        if (rgb.ToHex() != Rgb.Parse(_colors[_colorSlot].Hex).ToHex()) SetSlotColor(rgb);
+    }
+
+    private void ColorHex_KeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Enter) ColorHex_LostFocus(sender, e);
+    }
+
+    // ================================================================= PSU
+
+    private void LoadPsuUi()
+    {
+        _loading = true;
+        var s = _app.ActiveProfile.Psu;
+        PsuModeHw.IsChecked = s.FanMode == PsuFanMode.Hardware;
+        PsuModeFixed.IsChecked = s.FanMode == PsuFanMode.Fixed;
+        PsuModeCurve.IsChecked = s.FanMode == PsuFanMode.Curve;
+        PsuFixed.Value = s.FixedDuty;
+        PsuFixedLabel.Text = $"Fixed speed: {s.FixedDuty}%";
+        PsuCurveSource.SelectedItem = s.Curve.Source;
+        PsuCurve.Settings = s.Curve;
+        PsuFixedPanel.Visibility = s.FanMode == PsuFanMode.Fixed ? Visibility.Visible : Visibility.Collapsed;
+        PsuCurvePanel.Visibility = s.FanMode == PsuFanMode.Curve ? Visibility.Visible : Visibility.Collapsed;
+        PsuCurveCard.Opacity = s.FanMode == PsuFanMode.Curve ? 1 : 0.35;
+        PsuCurve.IsEnabled = s.FanMode == PsuFanMode.Curve;
+        _loading = false;
+        RenderProfileSummary();
+    }
+
+    private void PsuMode_Checked(object sender, RoutedEventArgs e)
+    {
+        if (_loading) return;
+        _app.ActiveProfile.Psu.FanMode = sender == PsuModeFixed ? PsuFanMode.Fixed : sender == PsuModeCurve ? PsuFanMode.Curve : PsuFanMode.Hardware;
+        LoadPsuUi();
+        Edited();
+    }
+
+    private void PsuField_Changed(object sender, SelectionChangedEventArgs e)
+    {
+        if (_loading) return;
+        if (PsuCurveSource.SelectedItem is SensorSource src) _app.ActiveProfile.Psu.Curve.Source = src;
+        Edited();
+    }
+
+    private void PsuFixed_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (_loading) return;
+        _app.ActiveProfile.Psu.FixedDuty = (int)PsuFixed.Value;
+        PsuFixedLabel.Text = $"Fixed speed: {(int)PsuFixed.Value}%";
+        Edited();
+    }
+
+    // ================================================================= settings
+
+    private void LoadSettingsUi()
+    {
+        _loading = true;
+        var s = _app.Settings;
+        SetStartup.IsChecked = s.StartWithWindows;
+        SetMinimized.IsChecked = s.StartMinimized;
+        SetDemo.IsChecked = s.DemoMode;
+        SetCritical.Value = s.CriticalCoolantC;
+        SetCriticalLabel.Text = $"Critical coolant temperature: {s.CriticalCoolantC:0} °C";
+        _loading = false;
+    }
+
+    private void SetGeneric_Click(object sender, RoutedEventArgs e)
+    {
+        _app.Settings.StartMinimized = SetMinimized.IsChecked == true;
+        _app.Settings.DemoMode = SetDemo.IsChecked == true;
+        _app.SaveSettings();
+    }
+
+    private void SetCritical_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (_loading) return;
+        _app.Settings.CriticalCoolantC = SetCritical.Value;
+        SetCriticalLabel.Text = $"Critical coolant temperature: {SetCritical.Value:0} °C";
+        GCritical.Value = SetCritical.Value;
+        GCritical.Text = $"{SetCritical.Value:0}°";
+        _app.SaveSettings();
+    }
+
+    private void SetStartup_Click(object sender, RoutedEventArgs e)
+    {
+        bool enable = SetStartup.IsChecked == true;
+        var exe = Environment.ProcessPath!;
+        var args = enable
+            ? $"/Create /F /TN \"{TaskName}\" /SC ONLOGON /RL HIGHEST /TR \"\\\"{exe}\\\" --minimized\""
+            : $"/Delete /F /TN \"{TaskName}\"";
+        var psi = new ProcessStartInfo("schtasks.exe", args) { CreateNoWindow = true, UseShellExecute = false, RedirectStandardError = true };
+        using var proc = Process.Start(psi)!;
+        proc.WaitForExit(10000);
+        if (proc.ExitCode != 0 && enable)
+        {
+            MessageBox.Show("Couldn't create the startup task:\n" + proc.StandardError.ReadToEnd(), "LinkControl");
+            SetStartup.IsChecked = false;
+            return;
+        }
+        _app.Settings.StartWithWindows = enable;
+        _app.SaveSettings();
+    }
+
+    private void Exit_Click(object sender, RoutedEventArgs e) => _app.ExitApp();
+
+    // ================================================================= common
+
+    private void Edited()
+    {
+        if (_loading) return;
+        // Push to the engine immediately for live feedback; debounce the disk write.
+        _app.Engine.ApplyProfile(_app.ActiveProfile);
+        RenderProfileSummary();
+        _saveTimer.Stop();
+        _saveTimer.Start();
+    }
+}

@@ -1,2 +1,159 @@
 # LinkControl
-Dashboard UI to control fans, pump and power supply. 
+
+Dashboard UI to control fans, pump and power supply.
+
+LinkControl is a free, open-source, lightweight alternative to Corsair iCUE for **iCUE LINK** cooling and
+**Corsair HXi / RMi** power supplies on Windows. It runs in the tray, drives fan and pump curves from coolant,
+CPU or GPU temperature, runs RGB effects, and shows live system sensors on a cockpit-style dashboard.
+
+> **Not affiliated with Corsair.** LinkControl is an independent community project. It is not made, endorsed or
+> supported by Corsair. "Corsair", "iCUE" and "iCUE LINK" are trademarks of Corsair Gaming, Inc. and are used
+> here only to describe compatible hardware.
+
+## Features
+
+| Screen | What it does |
+|---|---|
+| **Home** | Ring gauges for coolant, GPU, CPU and system power. Fan and pump output bars, fail-safe status, and every LINK device with its speed, duty and live LED colours. |
+| **Cooling** | Curve, Fixed or Max mode for all fans, all pumps, or individual devices. Curves can follow coolant, CPU, GPU, CPU/GPU max, PSU temperature or any hardware sensor. Drag-to-edit curve editor with a live operating point, plus Quiet, Balanced and Performance presets. |
+| **Lighting** | Static, Breathing, Color shift, Rainbow, Rainbow wave (spans the whole chain), Color wave, Spinner, Marquee and Temperature effects. Colour wheel, up to 8 colours, brightness, speed and per-device overrides. |
+| **Power** | PSU load, efficiency and temperature gauges. Per-rail voltage, current and power, estimated draw from the wall, uptime, and the PSU fan in hardware, fixed or curve mode. |
+| **System** | CPU (temperature, package power, clocks, voltage, load), GPU (core and hot-spot temperature, memory temperature, power, clocks, fan, VRAM), RAM, and a live table of every sensor with min and max. |
+| **Profiles** | Switch profiles from a ring selector, the header or the tray menu. Profiles are plain JSON in `%AppData%\LinkControl\profiles`, and edits apply live and save automatically. |
+| **Settings** | Start with Windows (elevated logon task), start minimized, critical coolant temperature, device status and log. |
+
+## Supported hardware
+
+**iCUE LINK System Hub** (USB `1B1C:0C3F`) and the devices on its chain:
+
+- Fans: QX RGB, LX RGB, RX RGB, RX RGB MAX, RX, RX MAX. Temperature is shown for fans that have a sensor (QX).
+- AIO coolers: H100i, H115i, H150i, H170i, TITAN 240, 280, 360 and 420, with coolant temperature and pump control
+- Custom loop: XD5 ELITE, XD6 ELITE, XC7 ELITE, XG3 HYBRID, XG7 RGB
+- Detected but not yet configurable: iCUE LINK Adapter, Commander DUO, LCD screen module
+
+**Power supplies** over USB: HX750i, HX850i, HX1000i, HX1200i, HX1000i (2022), HX1500i (2022), HX1200i (ATX 3.1),
+RM650i, RM750i, RM850i, RM1000i.
+
+**System sensors** through [LibreHardwareMonitor](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor):
+Intel and AMD CPUs, NVIDIA, AMD and Intel GPUs, memory, storage and motherboard sensors.
+
+Tested on: iCUE LINK System Hub (firmware 4.1.656) with 9× RX RGB and a TITAN 360, an HX1000i (2022),
+a Ryzen 7 9800X3D, an RTX 4080 SUPER, and an ASUS ROG STRIX B850-A. If you have other hardware, please open an
+issue with your `linkctl hub` output (see below).
+
+## Requirements
+
+- Windows 10 or 11 (x64)
+- Administrator rights (needed to read CPU and motherboard sensors; the app asks for elevation)
+- [.NET 10 SDK](https://dotnet.microsoft.com/download) to build
+- **iCUE must not be running.** Only one program can drive the hardware at a time.
+
+## Getting started
+
+```powershell
+git clone https://github.com/newblord/LinkControl.git
+cd LinkControl
+dotnet build src/LinkControl.slnx -c Release
+dotnet test src/LinkControl.slnx
+```
+
+Run it:
+
+```powershell
+src\LinkControl.App\bin\Release\net10.0-windows\LinkControl.exe          # real hardware
+src\LinkControl.App\bin\Release\net10.0-windows\LinkControl.exe --demo   # simulated devices, no hardware needed
+```
+
+### Switching from iCUE
+
+1. Quit iCUE from its tray icon.
+2. Stop the Corsair services, and set them to Manual so they don't take the hardware back at boot:
+   ```powershell
+   Stop-Service CorsairService, CorsairDeviceControlService -Force
+   Set-Service CorsairService -StartupType Manual
+   Set-Service CorsairDeviceControlService -StartupType Manual
+   ```
+3. Optional: check your hardware with the CLI (see below).
+4. Start LinkControl.
+
+To go back to iCUE: choose **Exit (return control to hardware)** from LinkControl's tray menu, set the two
+services back to Automatic, and start iCUE.
+
+### CPU and motherboard sensors (PawnIO)
+
+AMD CPU temperature and power, and motherboard sensors (fan headers, voltages, board temperatures), need the
+**[PawnIO](https://pawnio.eu)** driver, which is free, open source (GPL-2.0) and signed. LinkControl ships the
+official, unmodified installer in [`third_party/PawnIO`](third_party/PawnIO) and never installs it silently.
+Click **Install CPU sensor driver** on the System screen, go through PawnIO's own setup window, and the sensors
+reload automatically. To remove it, uninstall PawnIO from Windows Settings → Apps.
+
+## Command-line tool
+
+`linkctl` checks hardware without the GUI:
+
+```powershell
+dotnet run --project src/LinkControl.Cli -- scan     # list Corsair HID devices (read-only, safe while iCUE runs)
+dotnet run --project src/LinkControl.Cli -- psu      # PSU status
+dotnet run --project src/LinkControl.Cli -- hub      # LINK device list and sensors, then back to hardware mode
+dotnet run --project src/LinkControl.Cli -- fans 60  # all fans ~60% for 10 s (pump minimum enforced)
+dotnet run --project src/LinkControl.Cli -- sensors  # CPU/GPU/motherboard temperatures seen by LibreHardwareMonitor
+```
+
+## Safety
+
+- **Duty floors:** fans 20%, AIO pumps 50% (TITAN 31%), other pumps 30%, PSU fan 30% in software mode.
+- If a curve's temperature sensor disappears, that channel runs at **100%**.
+- Above the critical coolant temperature (default 57 °C), **every fan and pump runs at 100%** until it drops 5 °C.
+- On exit or crash the hub goes back to **hardware mode** and the PSU fan to **hardware control**.
+- Long LED chains are dimmed automatically to stay within the hub port's power budget.
+
+Even so, this is community software that talks directly to your cooling hardware. Keep an eye on temperatures
+the first time you use it, and use it at your own risk (see the licence).
+
+## Project structure
+
+```
+src/LinkControl.slnx     solution (open this in Visual Studio / Rider)
+src/LinkControl.Core     drivers (HID), protocols, fan curves, lighting effects, profiles, control engine
+src/LinkControl.App      WPF tray app (cockpit dashboard UI)
+src/LinkControl.Cli      linkctl hardware diagnostics
+tests/LinkControl.Tests  unit tests: protocol parsing, PMBus LINEAR11, curves, effects, profiles
+third_party/PawnIO       official PawnIO driver installer (GPL-2.0)
+```
+
+## Not implemented yet
+
+- LCD pump-cap screens
+- iCUE LINK Adapter and Commander DUO sub-device configuration
+- Keyboards, mice and headsets
+- A setup program (Inno Setup, with optional PawnIO install)
+- Firmware updates (use iCUE for those)
+
+## Contributing
+
+Issues and pull requests are welcome. Useful things to include in a hardware report:
+
+- the output of `linkctl scan` and `linkctl hub`
+- what you expected and what happened
+- your hub firmware version (shown in the app header)
+
+## Acknowledgements
+
+LinkControl re-implements the hardware protocols from the documentation and research of these projects. No code
+was copied from them.
+
+- [OpenLinkHub](https://github.com/jurkovic-nikola/OpenLinkHub): iCUE LINK System Hub protocol
+- [liquidctl](https://github.com/liquidctl/liquidctl): Corsair HXi/RMi PSU protocol (PMBus over HID)
+
+Built with:
+
+- [LibreHardwareMonitor](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor) (MPL-2.0): system sensors
+- [HidSharp](https://www.zer7.com/software/hidsharp) (Apache-2.0): USB HID access
+- [PawnIO](https://github.com/namazso/PawnIO) (GPL-2.0): low-level sensor driver
+
+## License
+
+LinkControl is licensed under the **GNU General Public License v3.0**. See [LICENSE](LICENSE).
+
+Third-party components keep their own licences, as listed above. The bundled PawnIO installer is covered by its own
+GPL-2.0 licence; see [`third_party/PawnIO/README.md`](third_party/PawnIO/README.md).

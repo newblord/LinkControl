@@ -1,0 +1,10 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="LinkControl.App/LinkControl.App.csproj" />
+    <Project Path="LinkControl.Cli/LinkControl.Cli.csproj" />
+    <Project Path="LinkControl.Core/LinkControl.Core.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="../tests/LinkControl.Tests/LinkControl.Tests.csproj" />
+  </Folder>
+</Solution>
