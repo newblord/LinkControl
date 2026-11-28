@@ -106,6 +106,8 @@ public sealed class AppSettings
     /// lighting saved in it and LinkControl only sets fan and pump speeds.
     /// </summary>
     public bool CommanderCoreLighting { get; set; }
+    /// <summary>Drive Corsair RGB memory (needs the PawnIO driver). Off: modules keep their own lighting.</summary>
+    public bool RgbMemory { get; set; } = true;
 }
 
 public static class Defaults

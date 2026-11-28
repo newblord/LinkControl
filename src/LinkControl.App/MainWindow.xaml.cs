@@ -383,15 +383,25 @@ public partial class MainWindow : Window
             $"{p.TotalUptime.TotalHours:N0} h");
     }
 
+    private void ReportProblem_Click(object sender, RoutedEventArgs e) => _app.ReportProblem();
+
+    private void OpenLogs_Click(object sender, RoutedEventArgs e)
+    {
+        System.IO.Directory.CreateDirectory(Core.Diagnostics.AppLog.Directory);
+        App.OpenFolder(Core.Diagnostics.AppLog.Directory);
+    }
+
     private void RenderSettingsStatus(EngineSnapshot s)
     {
+        int errors = Core.Diagnostics.AppLog.ErrorCount;
+        SetErrorsText.Text = errors == 0 ? "No errors this session." : $"{errors} error{(errors == 1 ? "" : "s")} this session; details are in the log.";
         StatusRing(GHub, s.AnyCoolingConnected, s.AnyCoolingConnected ? "OK" : "–");
         StatusRing(GPsuStat, s.Psu is not null, s.Psu is not null ? "OK" : "–");
         StatusRing(GCpuSensor, s.CpuTemp is not null, s.CpuTemp is { } c ? $"{c:0}°" : "–", warnOnly: true);
         GCritical.Value = _app.Settings.CriticalCoolantC;
         GCritical.Text = $"{_app.Settings.CriticalCoolantC:0}°";
         SetDevicesText.Text = (s.HubConnected ? $"{s.HubName}, firmware {s.HubFirmware}\n" : "LINK hub: not connected\n")
-                              + string.Concat(s.Controllers.Select(c => $"{c.Name}, firmware {c.Firmware} ({c.Channels} channels, {c.Probes} temp probe{(c.Probes == 1 ? "" : "s")})\n"))
+                              + string.Concat(s.Controllers.Select(c => $"{c.Name}, firmware {c.Firmware} ({c.Channels} channel{(c.Channels == 1 ? "" : "s")}{(c.Probes > 0 ? $", {c.Probes} temp probe{(c.Probes == 1 ? "" : "s")}" : "")})\n"))
                               + (s.PsuName ?? "PSU: not connected")
                               + (_app.IsDemo ? "\n(demo mode: simulated hardware)" : "");
     }
@@ -894,6 +904,7 @@ public partial class MainWindow : Window
         SetMinimized.IsChecked = s.StartMinimized;
         SetDemo.IsChecked = s.DemoMode;
         SetCoreLighting.IsChecked = s.CommanderCoreLighting;
+        SetRgbMemory.IsChecked = s.RgbMemory;
         SetCritical.Value = s.CriticalCoolantC;
         SetCriticalLabel.Text = $"Critical coolant temperature: {s.CriticalCoolantC:0} °C";
         _loading = false;
@@ -904,6 +915,7 @@ public partial class MainWindow : Window
         _app.Settings.StartMinimized = SetMinimized.IsChecked == true;
         _app.Settings.DemoMode = SetDemo.IsChecked == true;
         _app.Settings.CommanderCoreLighting = SetCoreLighting.IsChecked == true;
+        _app.Settings.RgbMemory = SetRgbMemory.IsChecked == true;
         _app.SaveSettings();
     }
 

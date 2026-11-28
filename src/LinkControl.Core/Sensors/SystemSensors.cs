@@ -73,7 +73,9 @@ public sealed class LhmSensors : ISystemSensors
 
         foreach (var hw in _computer.Hardware)
         {
-            hw.Update();
+            // DIMM sensors are read over the memory SMBus, which RGB memory writes share.
+            if (hw.HardwareType == HardwareType.Memory) lock (Devices.Memory.SmBusGate.InProcess) hw.Update();
+            else hw.Update();
             foreach (var sub in hw.SubHardware) sub.Update();
             var all = hw.Sensors.Concat(hw.SubHardware.SelectMany(s => s.Sensors)).ToList();
 

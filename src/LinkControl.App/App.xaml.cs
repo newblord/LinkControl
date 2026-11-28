@@ -1,6 +1,8 @@
 ﻿using System.Diagnostics;
 using System.IO;
+using System.Reflection;
 using System.Windows;
+using LinkControl.Core.Diagnostics;
 using LinkControl.Core.Engine;
 using LinkControl.Core.Profiles;
 using Forms = System.Windows.Forms;
@@ -36,12 +38,9 @@ public partial class App : Application
             return;
         }
 
-        DispatcherUnhandledException += (_, args) =>
-        {
-            WriteCrashLog(args.Exception);
-            MessageBox.Show(args.Exception.Message, "LinkControl error");
-            args.Handled = true;
-        };
+        AppLog.Prune();
+        AppLog.Info($"LinkControl {Version} starting");
+        HookUnhandledExceptions();
 
         Store = new ProfileStore();
         Settings = Store.LoadSettings();
@@ -58,6 +57,76 @@ public partial class App : Application
 
         bool minimized = e.Args.Contains("--minimized") && Settings.StartMinimized;
         if (!minimized) ShowMainWindow();
+        Dispatcher.BeginInvoke(OfferReportForPreviousCrash, System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+    }
+
+    /// <summary>Product version without the source-control suffix, e.g. "0.2.3".</summary>
+    public static string Version { get; } =
+        (Assembly.GetExecutingAssembly().GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion ?? "?").Split('+')[0];
+
+    // ---------------------------------------------------------------- errors and problem reports
+
+    private static string CrashMarker => Path.Combine(Path.GetDirectoryName(AppLog.Directory)!, "crash-pending.txt");
+
+    private void HookUnhandledExceptions()
+    {
+        // UI thread: log, keep running, and offer a report.
+        DispatcherUnhandledException += (_, args) =>
+        {
+            args.Handled = true;
+            AppLog.Error("Unhandled UI error", args.Exception);
+            OfferReport($"LinkControl hit an error:\n\n{args.Exception.Message}", $"Error: {args.Exception.Message}");
+        };
+        // Background threads: the process is going down. Log it and leave a marker so the next start can offer a report.
+        AppDomain.CurrentDomain.UnhandledException += (_, args) =>
+        {
+            var ex = args.ExceptionObject as Exception;
+            AppLog.Error("Fatal error", ex);
+            try { File.WriteAllText(CrashMarker, ex?.Message ?? "unknown error"); } catch { }
+        };
+        TaskScheduler.UnobservedTaskException += (_, args) =>
+        {
+            AppLog.Error("Unobserved task error", args.Exception);
+            args.SetObserved();
+        };
+    }
+
+    private void OfferReportForPreviousCrash()
+    {
+        if (!File.Exists(CrashMarker)) return;
+        string msg;
+        try { msg = File.ReadAllText(CrashMarker); File.Delete(CrashMarker); } catch { return; }
+        OfferReport($"LinkControl closed unexpectedly last time:\n\n{msg}", $"Crash: {msg}");
+    }
+
+    private void OfferReport(string message, string issueTitle)
+    {
+        var answer = MessageBox.Show(
+            $"{message}\n\nThe details are in the log. Open a pre-filled bug report on GitHub? You can review it before submitting.",
+            "LinkControl", MessageBoxButton.YesNo, MessageBoxImage.Warning);
+        if (answer == MessageBoxResult.Yes) ReportProblem(issueTitle, message);
+    }
+
+    /// <summary>Open a pre-filled GitHub issue (version, hardware, recent log; personal details removed) in the browser.</summary>
+    public void ReportProblem(string title = "Problem report", string summary = "<!-- Describe the problem -->")
+    {
+        var s = Engine?.Latest;
+        var hardware = new List<string>();
+        if (s is not null)
+        {
+            hardware.Add(s.HubConnected ? $"{s.HubName}, firmware {s.HubFirmware}, {s.Devices.Count(d => d.Parent == "iCUE LINK")} LINK devices: "
+                + string.Join(", ", s.Devices.Where(d => d.Parent == "iCUE LINK").GroupBy(d => d.Name).Select(g => $"{g.Count()}× {g.Key}")) : "No LINK hub");
+            hardware.AddRange(s.Controllers.Select(c => $"{c.Name}, firmware {c.Firmware}, {c.Channels} channels"));
+            hardware.Add(s.PsuName ?? "No PSU");
+            if (s.Cpu?.Name is { } cpu) hardware.Add($"CPU: {cpu}");
+            if (s.Gpu?.Name is { } gpu) hardware.Add($"GPU: {gpu}");
+            hardware.Add($"PawnIO driver: {(s.PawnIoInstalled ? "installed" : "not installed")}");
+        }
+        if (IsDemo) hardware.Add("Demo mode");
+        var body = IssueReport.BuildBody(summary, Version, hardware, AppLog.RecentEntries);
+        var url = IssueReport.BuildUrl(title, body);
+        try { Process.Start(new ProcessStartInfo(url) { UseShellExecute = true }); }
+        catch (Exception ex) { AppLog.Error("Could not open the browser", ex); }
     }
 
     public void ShowMainWindow()
@@ -159,17 +228,6 @@ public partial class App : Application
         var res = GetResourceStream(new Uri("pack://application:,,,/Assets/LinkControl.ico"));
         using var stream = res!.Stream;
         return new Drawing.Icon(stream, Forms.SystemInformation.SmallIconSize);
-    }
-
-    private static void WriteCrashLog(Exception ex)
-    {
-        try
-        {
-            var dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "LinkControl");
-            Directory.CreateDirectory(dir);
-            File.AppendAllText(Path.Combine(dir, "crash.log"), $"{DateTime.Now:O}\n{ex}\n\n");
-        }
-        catch { }
     }
 
     public static void OpenFolder(string path) =>

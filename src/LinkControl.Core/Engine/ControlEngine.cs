@@ -1,8 +1,10 @@
 using System.Collections.Concurrent;
 using LinkControl.Core.Devices;
 using LinkControl.Core.Devices.Controllers;
+using LinkControl.Core.Devices.Memory;
 using LinkControl.Core.Devices.Link;
 using LinkControl.Core.Devices.Psu;
+using LinkControl.Core.Diagnostics;
 using LinkControl.Core.Hid;
 using LinkControl.Core.Lighting;
 using LinkControl.Core.Profiles;
@@ -72,6 +74,9 @@ public sealed class ControlEngine : IDisposable
     private IReadOnlyList<SensorValue> _probeTemps = [];
     private Dictionary<string, int> _ledCounts;
     private bool _coreLighting;
+    private bool _rgbMemory;
+    private bool _memoryScanned;
+    private const string MemoryKey = "DRAM";
 
     private sealed class ControllerSlot(ICoolingController controller)
     {
@@ -90,6 +95,7 @@ public sealed class ControlEngine : IDisposable
         _criticalC = settings.CriticalCoolantC;
         _ledCounts = new(settings.ArgbLedCounts);
         _coreLighting = settings.CommanderCoreLighting;
+        _rgbMemory = settings.RgbMemory;
     }
 
     public event Action<EngineSnapshot>? Updated;
@@ -140,6 +146,14 @@ public sealed class ControlEngine : IDisposable
                 foreach (var key in _controllers.Keys.Where(IsCommanderCore).ToList()) DisconnectController(key);
                 Log($"Commander CORE lighting {(_coreLighting ? "on" : "off")}");
             }
+
+            if (s.RgbMemory != _rgbMemory)
+            {
+                _rgbMemory = s.RgbMemory;
+                DisconnectController(MemoryKey);
+                _memoryScanned = false;
+                Log($"RGB memory {(_rgbMemory ? "on" : "off")}");
+            }
         }
         _lightingDirty = true;
     }
@@ -153,6 +167,8 @@ public sealed class ControlEngine : IDisposable
     {
         lock (_deviceLock)
         {
+            DisconnectController(MemoryKey);   // its SMBus belongs to the sensors being closed
+            _memoryScanned = false;
             _sensors?.Dispose();
             _sensors = null;
         }
@@ -203,7 +219,7 @@ public sealed class ControlEngine : IDisposable
             }
             catch (Exception ex)
             {
-                Log($"Cooling loop error: {ex.Message}");
+                LogError($"Cooling loop error", ex);
             }
             var wait = TimeSpan.FromSeconds(1) - (DateTime.UtcNow - started);
             if (wait > TimeSpan.Zero) ct.WaitHandle.WaitOne(wait);
@@ -220,7 +236,7 @@ public sealed class ControlEngine : IDisposable
                 _pawnIo = _demo || PawnIoDriver.IsInstalled;
                 if (!_pawnIo) Log("PawnIO driver not installed: CPU temperature/power and motherboard sensors unavailable");
                 try { _sensors = _demo ? new SimulatedSensors() : new LhmSensors(); }
-                catch (Exception ex) { Log($"System sensors unavailable: {ex.Message}"); _sensors = new NullSensors(); }
+                catch (Exception ex) { LogError($"System sensors unavailable", ex); _sensors = new NullSensors(); }
             }
 
             if (_hub is null)
@@ -245,7 +261,7 @@ public sealed class ControlEngine : IDisposable
                 }
                 catch (Exception ex)
                 {
-                    Log($"LINK hub connect failed: {ex.Message}");
+                    LogError($"LINK hub connect failed", ex);
                     DisconnectHub();
                 }
             }
@@ -268,7 +284,7 @@ public sealed class ControlEngine : IDisposable
                 }
                 catch (Exception ex)
                 {
-                    Log($"PSU connect failed: {ex.Message}");
+                    LogError($"PSU connect failed", ex);
                     _psu?.Dispose();
                     _psu = null;
                 }
@@ -278,8 +294,31 @@ public sealed class ControlEngine : IDisposable
         }
     }
 
+    private void ConnectMemory()
+    {
+        if (_memoryScanned || !_rgbMemory) return;
+        // Needs the SMBus that LibreHardwareMonitor opens over PawnIO; wait until the sensors have been read once.
+        if (!_demo && (!_pawnIo || _sensors is not LhmSensors || Latest is null)) return;
+        _memoryScanned = true;
+        try
+        {
+            IEnumerable<ISmBus> buses = _demo ? [new SimulatedSmBus()] : RamSpdBus.Registered();
+            foreach (var bus in buses)
+            {
+                var modules = CorsairMemory.Detect(bus, Log);
+                if (modules.Count == 0) continue;
+                var memory = new CorsairMemory(bus, modules);
+                memory.BlockWritesUnsupported += code => Log($"Memory SMBus has no block writes (0x{code:X8}); using word writes");
+                AddController(MemoryKey, memory);
+                return;   // one memory bus is enough; modules sit on the first one
+            }
+        }
+        catch (Exception ex) { LogError("RGB memory detection failed", ex); }
+    }
+
     private void ConnectControllers()
     {
+        ConnectMemory();
         if (_demo)
         {
             if (!_controllers.ContainsKey("demo")) AddController("demo", new SimulatedController());
@@ -287,7 +326,7 @@ public sealed class ControlEngine : IDisposable
         }
         IEnumerable<(HidSharp.HidDevice Device, ControllerModel Model, string Serial)> found;
         try { found = DeviceScanner.FindControllers().ToList(); }
-        catch (Exception ex) { Log($"Controller scan failed: {ex.Message}"); return; }
+        catch (Exception ex) { LogError($"Controller scan failed", ex); return; }
 
         foreach (var (device, model, serial) in found)
         {
@@ -302,7 +341,7 @@ public sealed class ControlEngine : IDisposable
             }
             catch (Exception ex)
             {
-                Log($"{model.Name} connect failed: {ex.Message}");
+                LogError($"{model.Name} connect failed", ex);
                 try { c?.Dispose(); } catch { }
             }
         }
@@ -312,8 +351,14 @@ public sealed class ControlEngine : IDisposable
     {
         _controllers[key] = new ControllerSlot(c);
         _lightingDirty = true;
-        Log($"Connected: {c.Name}, firmware {c.Firmware} ({c.Channels.Count(x => x.HasSpeed)} fans/pumps, " +
-            $"{c.Channels.Count(x => x.Kind == LinkKind.LedStrip)} RGB ports, {c.Probes.Count} temp probe{(c.Probes.Count == 1 ? "" : "s")})");
+        var parts = new List<string>();
+        int speed = c.Channels.Count(x => x.HasSpeed), ports = c.Channels.Count(x => x.Kind == LinkKind.LedStrip),
+            mem = c.Channels.Count(x => x.Kind == LinkKind.Memory);
+        if (speed > 0) parts.Add($"{speed} fan{(speed == 1 ? "" : "s")}/pumps");
+        if (ports > 0) parts.Add($"{ports} RGB port{(ports == 1 ? "" : "s")}");
+        if (mem > 0) parts.Add($"{mem} module{(mem == 1 ? "" : "s")}");
+        if (c.Probes.Count > 0) parts.Add($"{c.Probes.Count} temp probe{(c.Probes.Count == 1 ? "" : "s")}");
+        Log($"Connected: {c.Name}, firmware {c.Firmware} ({string.Join(", ", parts)})");
     }
 
     private void DisconnectController(string key)
@@ -331,14 +376,14 @@ public sealed class ControlEngine : IDisposable
         IPsu? psu;
         lock (_deviceLock) { sensors = _sensors; hub = _hub; psu = _psu; }
 
-        try { sensors?.Update(); } catch (Exception ex) { Log($"Sensor read failed: {ex.Message}"); }
+        try { sensors?.Update(); } catch (Exception ex) { LogError($"Sensor read failed", ex); }
 
         if (psu is not null)
         {
             try { _psuStatus = psu.ReadStatus(); }
             catch (Exception ex)
             {
-                Log($"PSU read failed: {ex.Message}");
+                LogError($"PSU read failed", ex);
                 _psuStatus = null;
                 lock (_deviceLock) { _psu?.Dispose(); _psu = null; }
                 psu = null;
@@ -353,7 +398,7 @@ public sealed class ControlEngine : IDisposable
             }
             catch (Exception ex)
             {
-                Log($"Hub read failed, reconnecting: {ex.Message}");
+                LogError($"Hub read failed, reconnecting", ex);
                 lock (_deviceLock) DisconnectHub();
                 hub = null;
             }
@@ -366,7 +411,7 @@ public sealed class ControlEngine : IDisposable
             try { slot.Status = slot.C.Read(); }
             catch (Exception ex)
             {
-                Log($"{slot.C.Name} read failed, reconnecting: {ex.Message}");
+                LogError($"{slot.C.Name} read failed, reconnecting", ex);
                 lock (_deviceLock) DisconnectController(key);
             }
         }
@@ -410,7 +455,7 @@ public sealed class ControlEngine : IDisposable
                 }
                 catch (Exception ex)
                 {
-                    Log($"Hub speed write failed: {ex.Message}");
+                    LogError($"Hub speed write failed", ex);
                     lock (_deviceLock) DisconnectHub();
                     hub = null;
                 }
@@ -432,7 +477,7 @@ public sealed class ControlEngine : IDisposable
             try { slot.C.SetDuties(duties); }
             catch (Exception ex)
             {
-                Log($"{slot.C.Name} speed write failed, reconnecting: {ex.Message}");
+                LogError($"{slot.C.Name} speed write failed, reconnecting", ex);
                 lock (_deviceLock) DisconnectController(key);
             }
         }
@@ -480,7 +525,7 @@ public sealed class ControlEngine : IDisposable
                     break;
             }
         }
-        catch (Exception ex) { Log($"PSU fan write failed: {ex.Message}"); }
+        catch (Exception ex) { LogError($"PSU fan write failed", ex); }
     }
 
     private double? CoolantTemp(ILinkHub? hub)
@@ -583,7 +628,7 @@ public sealed class ControlEngine : IDisposable
                 }
                 catch (Exception ex)
                 {
-                    Log($"Lighting write failed: {ex.Message}");
+                    LogError($"Lighting write failed", ex);
                     lastFrame = null;
                     ct.WaitHandle.WaitOne(1000);
                 }
@@ -639,7 +684,7 @@ public sealed class ControlEngine : IDisposable
             }
             catch (Exception ex)
             {
-                Log($"{slot.C.Name} lighting write failed: {ex.Message}");
+                LogError($"{slot.C.Name} lighting write failed", ex);
                 slot.LastFrame = null;
                 ct.WaitHandle.WaitOne(1000);
             }
@@ -701,6 +746,19 @@ public sealed class ControlEngine : IDisposable
     }
 
     private void Log(string msg)
+    {
+        AppLog.Info(msg);
+        Show(msg);
+    }
+
+    /// <summary>Short message in the on-screen log; full exception with stack trace in the log file.</summary>
+    private void LogError(string msg, Exception ex)
+    {
+        AppLog.Error(msg, ex);
+        Show($"{msg}: {ex.Message}");
+    }
+
+    private void Show(string msg)
     {
         var line = $"{DateTime.Now:HH:mm:ss} {msg}";
         _log.Enqueue(line);

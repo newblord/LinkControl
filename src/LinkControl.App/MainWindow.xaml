@@ -749,11 +749,14 @@
                             <ColumnDefinition Width="380"/>
                             <ColumnDefinition Width="*"/>
                         </Grid.ColumnDefinitions>
+                        <ScrollViewer VerticalScrollBarVisibility="Auto">
                         <Border Style="{StaticResource Card}" VerticalAlignment="Top">
                             <StackPanel>
                                 <CheckBox x:Name="SetStartup" Style="{StaticResource Toggle}" Content="Start with Windows" ToolTip="Registers an elevated logon task in Task Scheduler" Click="SetStartup_Click"/>
                                 <CheckBox x:Name="SetMinimized" Style="{StaticResource Toggle}" Content="Start minimized to tray" Click="SetGeneric_Click"/>
                                 <CheckBox x:Name="SetDemo" Style="{StaticResource Toggle}" Content="Demo mode (restart required)" Click="SetGeneric_Click"/>
+                                <CheckBox x:Name="SetRgbMemory" Style="{StaticResource Toggle}" Content="RGB memory lighting" Click="SetGeneric_Click"
+                                          ToolTip="Drive Corsair RGB memory (Vengeance RGB, Dominator Platinum / Titanium). Needs the PawnIO driver. Off: the modules keep their own lighting."/>
                                 <CheckBox x:Name="SetCoreLighting" Style="{StaticResource Toggle}" Content="Commander CORE lighting (experimental)" Click="SetGeneric_Click"
                                           ToolTip="Let LinkControl drive the RGB of a Commander CORE / CORE XT / ST. This keeps the controller in software mode. Off: it keeps the lighting saved in it."/>
                                 <TextBlock x:Name="SetCriticalLabel" Text="Critical coolant temperature" Style="{StaticResource FieldLabel}"/>
@@ -762,9 +765,17 @@
                                 <TextBlock x:Name="SetDevicesText" TextWrapping="Wrap"/>
                                 <TextBlock Foreground="{StaticResource Muted}" TextWrapping="Wrap" Margin="0,12,0,0" FontSize="12"
                                            Text="LinkControl and iCUE can't drive the same hardware at once. Quit iCUE and set CorsairService and CorsairDeviceControlService to Manual before using LinkControl."/>
+                                <TextBlock Text="Problems" Style="{StaticResource FieldLabel}"/>
+                                <TextBlock x:Name="SetErrorsText" Style="{StaticResource Label}" TextWrapping="Wrap" Margin="0,0,0,6"/>
+                                <WrapPanel Margin="0,0,0,10">
+                                    <Button Style="{StaticResource ChipButton}" Content="Report a problem on GitHub" Click="ReportProblem_Click" Margin="0,0,8,6"
+                                            ToolTip="Opens a pre-filled issue in your browser with the version, hardware and recent log. Your user and computer names are removed; you review it before submitting."/>
+                                    <Button Style="{StaticResource ChipButton}" Content="Open log folder" Click="OpenLogs_Click" Margin="0,0,0,6"/>
+                                </WrapPanel>
                                 <Button Style="{StaticResource ChipButton}" Content="Exit and return control to hardware" HorizontalAlignment="Left" Margin="0,14,0,0" Click="Exit_Click"/>
                             </StackPanel>
                         </Border>
+                        </ScrollViewer>
                         <Border Grid.Column="1" Style="{StaticResource Card}">
                             <DockPanel>
                                 <TextBlock DockPanel.Dock="Top" Text="Log" Style="{StaticResource Label}" Margin="0,0,0,8"/>

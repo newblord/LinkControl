@@ -52,6 +52,15 @@ Their temperature probes show up as curve sources (choose **Custom sensor**). On
   software mode; LED counts come from the controller, and fan/pump speeds are sent both as software commands and as the
   controller's own fixed-speed table, so they hold if software mode drops. Turning it off hands the lighting back.
 
+**Corsair RGB memory** (lighting only, needs the PawnIO driver): Vengeance RGB PRO / PRO SL / RS (DDR4), Dominator
+Platinum RGB (DDR4 and DDR5), Vengeance RGB / RS (DDR5) and Dominator Titanium RGB (DDR5). Tested on Vengeance RGB DDR5
+(CMH32GX5M2B6000Z30) on an AMD chipset. Modules are found by their RGB controller's ID registers and product ID; unknown
+products are left alone. On buses without SMBus block writes (AMD with PawnIO) colours are sent as word writes
+(about 13 ms per frame for two modules). Updates run at up to 30 per second and share the bus with the DIMM
+temperature readings, plus the `Access_SMBUS.HTP.Method` mutex other monitoring tools use. Modules keep the last
+colours after LinkControl exits.
+Turn it off with **RGB memory lighting** in Settings.
+
 **Power supplies** over USB: HX750i, HX850i, HX1000i, HX1200i, HX1000i (2022), HX1500i (2022), HX1200i (ATX 3.1),
 RM650i, RM750i, RM850i, RM1000i.
 
@@ -183,10 +192,21 @@ iscc /DAppVersion=0.2.0 /DSourceDir=$PWD\out\publish installer\LinkControl.iss  
 
 - LCD pump-cap screens
 - iCUE LINK Adapter and Commander DUO sub-device configuration
-- Pre-LINK AIOs (Hydro Platinum / PRO XT, Hydro v2) and RGB memory
+- Pre-LINK AIOs (Hydro Platinum / PRO XT, Hydro v2)
 - Keyboards, mice and headsets
 - Code signing for the installer
 - Firmware updates (use iCUE for those)
+
+## Logs and problem reports
+
+Everything LinkControl does, and every error with its full stack trace, goes to a daily log in
+`%AppData%\LinkControl\logs` (kept for 14 days; a repeating error is written once a minute with a count).
+Settings shows how many errors happened this session, with **Open log folder** and **Report a problem on GitHub**.
+
+Reporting opens a pre-filled GitHub issue in your browser with the version, Windows version, detected hardware and the
+recent log. Your user name, computer name and personal folder paths are removed first, and nothing is sent until you
+review it and click **Submit** with your own GitHub account; LinkControl has no token and never posts by itself. After
+an unexpected error or crash, LinkControl offers to open such a report (on the next start, for a crash).
 
 ## Contributing
 

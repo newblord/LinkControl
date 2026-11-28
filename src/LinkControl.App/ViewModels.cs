@@ -41,7 +41,7 @@ public sealed class DeviceVm : Observable
         ShortName = link ? s.Name.Replace("iCUE LINK ", "") : s.Name;
         ChannelText = link ? $"Channel {s.Channel}" : s.Parent;
         Sub = link ? $"Channel {s.Channel} · {s.LedCount} LEDs · {s.Serial}"
-            : s.Kind == LinkKind.LedStrip ? $"{s.Parent} · {s.LedCount} LEDs" : s.Parent;
+            : s.Kind is LinkKind.LedStrip or LinkKind.Memory ? $"{s.Parent} · {s.LedCount} LEDs" : s.Parent;
         RingBrush = IsPump ? Theme.Green : Theme.Cyan;
         Update(s);
     }
