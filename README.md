@@ -31,6 +31,25 @@ CPU or GPU temperature, runs RGB effects, and shows live system sensors on a coc
 - Custom loop: XD5 ELITE, XD6 ELITE, XC7 ELITE, XG3 HYBRID, XG7 RGB
 - Detected but not yet configurable: iCUE LINK Adapter, Commander DUO, LCD screen module
 
+**Commander and Lighting Node controllers** (untested on real hardware so far, please report results):
+
+| Controller | USB ID | What LinkControl controls |
+|---|---|---|
+| Commander PRO (and the Obsidian 1000D's built-in one) | `0C10`, `1D00` | 6 fan headers (3- and 4-pin), 4 temperature probes, 2 ARGB ports |
+| Lighting Node PRO / Lighting Node CORE | `0C0B` / `0C1A` | 2 / 1 ARGB ports |
+| Commander CORE (Elite Capellix / Elite LCD AIOs), Commander ST | `0C1C`, `0C32` | AIO pump, 6 fans, liquid temperature, temperature probes |
+| Commander CORE XT | `0C2A` | 6 fans, temperature probes |
+
+Controller fans and pumps appear on the Home and Cooling screens like LINK devices and follow the same curves and fail-safes.
+Their temperature probes show up as curve sources (choose **Custom sensor**). On exit, controller fans are parked at a fixed
+60% and Commander CORE pumps at 100%, because these devices keep the last speed they were given.
+
+- **ARGB LED counts:** Commander PRO and Lighting Node ports can't detect what is plugged in. Each port is driven as 30 LEDs
+  unless you set its count in `%AppData%\LinkControl\settings.json`, for example
+  `"ArgbLedCounts": { "<serial>:led1": 16, "<serial>:led2": 40 }` (run `linkctl controllers` to see the ids).
+- **Commander CORE family lighting** is left to the controller (whatever was saved to it in iCUE); only fans and pump are
+  controlled for now.
+
 **Power supplies** over USB: HX750i, HX850i, HX1000i, HX1200i, HX1000i (2022), HX1500i (2022), HX1200i (ATX 3.1),
 RM650i, RM750i, RM850i, RM1000i.
 
@@ -112,6 +131,7 @@ dotnet run --project src/LinkControl.Cli -- scan     # list Corsair HID devices 
 dotnet run --project src/LinkControl.Cli -- psu      # PSU status
 dotnet run --project src/LinkControl.Cli -- hub      # LINK device list and sensors, then back to hardware mode
 dotnet run --project src/LinkControl.Cli -- fans 60  # all fans ~60% for 10 s (pump minimum enforced)
+dotnet run --project src/LinkControl.Cli -- controllers  # Commander / Lighting Node channels, rpm and probes (read-only)
 dotnet run --project src/LinkControl.Cli -- sensors  # CPU/GPU/motherboard temperatures seen by LibreHardwareMonitor
 ```
 
@@ -136,6 +156,7 @@ src/LinkControl.Cli      linkctl hardware diagnostics
 tests/LinkControl.Tests  unit tests: protocol parsing, PMBus LINEAR11, curves, effects, profiles
 third_party/PawnIO       official PawnIO driver installer (GPL-2.0)
 installer/               Inno Setup script for the Windows installer
+tools/MakeIcon.cs        draws the app icon (dotnet run tools/MakeIcon.cs regenerates src/LinkControl.App/Assets)
 .github/workflows/       release workflow (builds and publishes the installer)
 ```
 
@@ -145,21 +166,23 @@ installer/               Inno Setup script for the Windows installer
 that only touch Markdown docs, and you can also run it from the Actions tab. It:
 
 1. runs the unit tests
-2. publishes `LinkControl.exe` and `linkctl.exe` self-contained for win-x64, versioned `0.1.<run number>`
+2. publishes `LinkControl.exe` and `linkctl.exe` self-contained for win-x64, versioned from `Directory.Build.props` (`0.2.0`; if that tag already exists, the next free patch number such as `0.2.1`)
 3. builds the installer from [`installer/LinkControl.iss`](installer/LinkControl.iss) with Inno Setup 6
-4. creates a GitHub Release tagged `v0.1.<run number>` with the installer and `SHA256SUMS.txt`
+4. creates a GitHub Release tagged `v<version>` with the installer and `SHA256SUMS.txt`
 
 To build the installer locally, install [Inno Setup 6](https://jrsoftware.org/isinfo.php), publish into `out/publish`,
 then run:
 
 ```powershell
-iscc /DAppVersion=0.1.0 /DSourceDir=$PWD\out\publish installer\LinkControl.iss   # output: out\installer
+iscc /DAppVersion=0.2.0 /DSourceDir=$PWD\out\publish installer\LinkControl.iss   # output: out\installer
 ```
 
 ## Not implemented yet
 
 - LCD pump-cap screens
 - iCUE LINK Adapter and Commander DUO sub-device configuration
+- Commander CORE / CORE XT / ST lighting, and a UI for ARGB LED counts
+- Pre-LINK AIOs (Hydro Platinum / PRO XT, Hydro v2) and RGB memory
 - Keyboards, mice and headsets
 - Code signing for the installer
 - Firmware updates (use iCUE for those)
@@ -168,7 +191,7 @@ iscc /DAppVersion=0.1.0 /DSourceDir=$PWD\out\publish installer\LinkControl.iss  
 
 Issues and pull requests are welcome. Useful things to include in a hardware report:
 
-- the output of `linkctl scan` and `linkctl hub`
+- the output of `linkctl scan` and `linkctl hub` (or `linkctl controllers` for a Commander / Lighting Node)
 - what you expected and what happened
 - your hub firmware version (shown in the app header)
 

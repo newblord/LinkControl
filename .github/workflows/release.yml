@@ -26,18 +26,27 @@ jobs:
 
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0   # tags are needed to pick the next free version
 
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '10.0.x'
 
+      # Base version comes from Directory.Build.props. If that tag is already released,
+      # use the next free patch number (0.2.0 -> 0.2.1 -> ...).
       - name: Set version
         id: ver
         shell: pwsh
         run: |
-          $version = "0.1.${{ github.run_number }}"
+          $base = ([xml](Get-Content Directory.Build.props)).Project.PropertyGroup.Version
+          if ($base -notmatch '^(\d+)\.(\d+)\.(\d+)$') { throw "Version '$base' in Directory.Build.props must be major.minor.patch" }
+          $major = $Matches[1]; $minor = $Matches[2]; $patch = [int]$Matches[3]
+          $tags = @(git tag --list "v$major.$minor.*")
+          while ($tags -contains "v$major.$minor.$patch") { $patch++ }
+          $version = "$major.$minor.$patch"
           "version=$version" >> $env:GITHUB_OUTPUT
-          Write-Host "Version $version"
+          Write-Host "Version $version (base $base)"
 
       - name: Test
         run: dotnet test src/LinkControl.slnx -c Release

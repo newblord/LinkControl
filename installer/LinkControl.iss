@@ -1,6 +1,6 @@
 ; LinkControl installer (Inno Setup 6)
 ;
-; Build:  iscc /DAppVersion=0.1.0 /DSourceDir=<publish folder> installer\LinkControl.iss
+; Build:  iscc /DAppVersion=0.2.0 /DSourceDir=<publish folder> installer\LinkControl.iss
 ; The GitHub Actions release workflow (.github/workflows/release.yml) does this on every push to main.
 
 #ifndef AppVersion
@@ -40,6 +40,7 @@ PrivilegesRequired=admin
 ; Matches the app's single-instance mutex, so setup asks you to close a running LinkControl first.
 ; Closing it normally hands the hub and PSU back to hardware control.
 AppMutex=Global\LinkControl.SingleInstance
+SetupIconFile=..\src\LinkControl.App\Assets\LinkControl.ico
 UninstallDisplayIcon={app}\{#AppExe}
 UninstallDisplayName={#AppName}
 VersionInfoVersion={#AppVersion}

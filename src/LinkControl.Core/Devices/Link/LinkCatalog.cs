@@ -1,6 +1,6 @@
 namespace LinkControl.Core.Devices.Link;
 
-public enum LinkKind { Fan, AioPump, Pump, CpuBlock, GpuBlock, Psu, Adapter, Lcd, Other }
+public enum LinkKind { Fan, AioPump, Pump, CpuBlock, GpuBlock, Psu, Adapter, Lcd, Other, LedStrip }
 
 public sealed record LinkModel(byte Type, byte Model, string Name, int LedCount, LinkKind Kind, bool HasSpeed, bool HasTemp)
 {

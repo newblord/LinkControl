@@ -1,0 +1,10 @@
+<Project>
+  <!--
+    Product version. Change it here for a new minor/major release.
+    The release workflow publishes this version; if its tag already exists it bumps the patch number
+    to the next free one (0.2.0, 0.2.1, ...).
+  -->
+  <PropertyGroup>
+    <Version>0.2.0</Version>
+  </PropertyGroup>
+</Project>

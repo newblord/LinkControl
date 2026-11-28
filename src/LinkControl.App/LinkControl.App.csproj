@@ -13,6 +13,7 @@
     <UseWindowsForms>true</UseWindowsForms>
     <AssemblyName>LinkControl</AssemblyName>
     <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>Assets\LinkControl.ico</ApplicationIcon>
     <NoWarn>$(NoWarn);WPF0001</NoWarn>
   </PropertyGroup>
 
@@ -20,6 +21,12 @@
   <ItemGroup Condition="Exists('..\..\third_party\PawnIO\PawnIO_setup.exe')">
     <None Include="..\..\third_party\PawnIO\PawnIO_setup.exe" Link="PawnIO\PawnIO_setup.exe" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\..\third_party\PawnIO\README.md" Link="PawnIO\README.md" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <!-- App icon: regenerate with `dotnet run tools/MakeIcon.cs` from the repo root. -->
+  <ItemGroup>
+    <Resource Include="Assets\LinkControl.ico" />
+    <Resource Include="Assets\LinkControl.png" />
   </ItemGroup>
 
   <ItemGroup>

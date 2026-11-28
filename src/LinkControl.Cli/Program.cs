@@ -1,4 +1,5 @@
-﻿using LinkControl.Core.Devices.Link;
+﻿using LinkControl.Core.Devices.Controllers;
+using LinkControl.Core.Devices.Link;
 using LinkControl.Core.Devices.Psu;
 using LinkControl.Core.Hid;
 
@@ -7,6 +8,7 @@ using LinkControl.Core.Hid;
 //   psu      read PSU status (read-only PMBus queries)
 //   hub      take the LINK hub into software mode, list devices + sensors, return it to hardware mode
 //   fans N   hub: set every fan/pump to N% for 10 s, then hand back to hardware mode
+//   controllers  Commander PRO / CORE / CORE XT / ST and Lighting Node: channels, rpm, probes (read-only)
 
 var cmd = args.FirstOrDefault() ?? "scan";
 try
@@ -18,7 +20,29 @@ try
             Console.WriteLine();
             Console.WriteLine($"LINK hub control interface: {(DeviceScanner.FindLinkHub() is { } h ? h.DevicePath : "not found")}");
             foreach (var (d, m) in DeviceScanner.FindPsus()) Console.WriteLine($"PSU: {m.Name} at {d.DevicePath}");
+            foreach (var (d, m, sn) in DeviceScanner.FindControllers()) Console.WriteLine($"Controller: {m.Name} (serial {sn}) at {d.DevicePath}");
             break;
+
+        case "controllers":
+        {
+            // Read-only: lists channels and readings; nothing is changed, so the device keeps its own settings.
+            var found = DeviceScanner.FindControllers().ToList();
+            if (found.Count == 0) Console.WriteLine("No Commander PRO / CORE / Lighting Node controller found.");
+            foreach (var (dev, model, serial) in found)
+            {
+                using var c = ControllerFactory.Create(dev, model, serial);
+                c.Open();
+                Console.WriteLine($"{c.Name}  firmware {c.Firmware}  serial {c.Serial}");
+                var s = c.Read();
+                foreach (var ch in c.Channels)
+                    Console.WriteLine($"  {ch.Name,-16} {ch.Kind,-9} " +
+                        (ch.HasSpeed ? $"{s.Rpm.GetValueOrDefault(ch.Id),6} rpm" : $"{ch.LedCount} LEDs (assumed)") + $"   id {ch.Id}");
+                foreach (var p in c.Probes)
+                    Console.WriteLine($"  {p.Name,-16} {(s.Temps.TryGetValue(p.Id, out var t) ? $"{t:0.0} °C" : "–")}   id {p.Id}");
+                Console.WriteLine();
+            }
+            break;
+        }
 
         case "sensors":
         {

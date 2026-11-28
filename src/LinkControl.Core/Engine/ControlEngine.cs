@@ -1,5 +1,6 @@
-using System.Collections.Concurrent;
+﻿using System.Collections.Concurrent;
 using LinkControl.Core.Devices;
+using LinkControl.Core.Devices.Controllers;
 using LinkControl.Core.Devices.Link;
 using LinkControl.Core.Devices.Psu;
 using LinkControl.Core.Hid;
@@ -9,9 +10,13 @@ using LinkControl.Core.Sensors;
 
 namespace LinkControl.Core.Engine;
 
+/// <param name="Serial">Unique device key: the LINK device serial, or "{controller serial}:fan3" for controller channels.</param>
+/// <param name="Parent">The controller the device hangs off ("iCUE LINK" for hub devices).</param>
 public sealed record DeviceState(
     byte Channel, string Serial, string Name, LinkKind Kind, int LedCount,
-    int? Rpm, double? TempC, int Duty, Rgb[] Colors, bool HasTempSensor);
+    int? Rpm, double? TempC, int Duty, Rgb[] Colors, bool HasTempSensor, string Parent = "iCUE LINK");
+
+public sealed record ControllerInfo(string Name, string Firmware, string Serial, int Channels, int Probes);
 
 public sealed record EngineSnapshot(
     DateTime Time,
@@ -24,7 +29,12 @@ public sealed record EngineSnapshot(
     string ProfileName,
     CpuDetails? Cpu, GpuDetails? Gpu, MemoryDetails? Memory,
     IReadOnlyList<HardwareInfo> Hardware,
-    bool PawnIoInstalled);
+    bool PawnIoInstalled,
+    IReadOnlyList<ControllerInfo> Controllers)
+{
+    /// <summary>Any cooling hardware (LINK hub or another controller) is connected.</summary>
+    public bool AnyCoolingConnected => HubConnected || Controllers.Count > 0;
+}
 
 /// <summary>
 /// Owns the hardware. Cooling loop (1 Hz): sensors -> curves -> duties. Lighting loop (~30 fps): effects -> LEDs.
@@ -57,11 +67,27 @@ public sealed class ControlEngine : IDisposable
     private bool _pawnIo;
     private bool _stopped;
 
+    // Commander PRO / CORE family and Lighting Node controllers, keyed by "PID:serial".
+    private readonly Dictionary<string, ControllerSlot> _controllers = [];
+    private IReadOnlyList<SensorValue> _probeTemps = [];
+    private Dictionary<string, int> _ledCounts;
+
+    private sealed class ControllerSlot(ICoolingController controller)
+    {
+        public ICoolingController C { get; } = controller;
+        public ControllerStatus? Status { get; set; }
+        public Dictionary<string, int> Duty { get; } = [];
+        public Dictionary<string, Rgb[]> Colors { get; set; } = [];
+        public byte[]? LastFrame { get; set; }
+        public DateTime LastWrite { get; set; }
+    }
+
     public ControlEngine(Profile profile, AppSettings settings, bool? demo = null)
     {
         _profile = profile.Clone();
         _demo = demo ?? settings.DemoMode;
         _criticalC = settings.CriticalCoolantC;
+        _ledCounts = new(settings.ArgbLedCounts);
     }
 
     public event Action<EngineSnapshot>? Updated;
@@ -90,7 +116,11 @@ public sealed class ControlEngine : IDisposable
         if (previous.Name != profile.Name) Log($"Profile: {profile.Name}");
     }
 
-    public void ApplySettings(AppSettings s) => _criticalC = s.CriticalCoolantC;
+    public void ApplySettings(AppSettings s)
+    {
+        _criticalC = s.CriticalCoolantC;
+        _ledCounts = new(s.ArgbLedCounts);
+    }
 
     /// <summary>Re-open the hardware sensors, e.g. after the PawnIO driver was installed.</summary>
     public void ReloadSensors()
@@ -116,6 +146,7 @@ public sealed class ControlEngine : IDisposable
         lock (_deviceLock)
         {
             DisconnectHub();
+            foreach (var key in _controllers.Keys.ToList()) DisconnectController(key);
             try { _psu?.SetFanHardwareMode(); } catch { }
             _psu?.Dispose();
             _psu = null;
@@ -216,7 +247,54 @@ public sealed class ControlEngine : IDisposable
                     _psu = null;
                 }
             }
+
+            ConnectControllers();
         }
+    }
+
+    private void ConnectControllers()
+    {
+        if (_demo)
+        {
+            if (!_controllers.ContainsKey("demo")) AddController("demo", new SimulatedController());
+            return;
+        }
+        IEnumerable<(HidSharp.HidDevice Device, ControllerModel Model, string Serial)> found;
+        try { found = DeviceScanner.FindControllers().ToList(); }
+        catch (Exception ex) { Log($"Controller scan failed: {ex.Message}"); return; }
+
+        foreach (var (device, model, serial) in found)
+        {
+            string key = $"{model.Pid:X4}:{serial}";
+            if (_controllers.ContainsKey(key)) continue;
+            ICoolingController? c = null;
+            try
+            {
+                c = ControllerFactory.Create(device, model, serial, id => _ledCounts.TryGetValue(id, out var n) ? n : null);
+                c.Open();
+                AddController(key, c);
+            }
+            catch (Exception ex)
+            {
+                Log($"{model.Name} connect failed: {ex.Message}");
+                try { c?.Dispose(); } catch { }
+            }
+        }
+    }
+
+    private void AddController(string key, ICoolingController c)
+    {
+        _controllers[key] = new ControllerSlot(c);
+        _lightingDirty = true;
+        Log($"Connected: {c.Name}, firmware {c.Firmware} ({c.Channels.Count(x => x.HasSpeed)} fans/pumps, " +
+            $"{c.Channels.Count(x => x.Kind == LinkKind.LedStrip)} RGB ports, {c.Probes.Count} temp probe{(c.Probes.Count == 1 ? "" : "s")})");
+    }
+
+    private void DisconnectController(string key)
+    {
+        if (!_controllers.Remove(key, out var slot)) return;
+        try { slot.C.Close(); } catch { }
+        try { slot.C.Dispose(); } catch { }
     }
 
     private void Tick()
@@ -255,7 +333,26 @@ public sealed class ControlEngine : IDisposable
             }
         }
 
-        double? coolant = CoolantTemp(hub);
+        List<KeyValuePair<string, ControllerSlot>> controllers;
+        lock (_deviceLock) controllers = _controllers.ToList();
+        foreach (var (key, slot) in controllers)
+        {
+            try { slot.Status = slot.C.Read(); }
+            catch (Exception ex)
+            {
+                Log($"{slot.C.Name} read failed, reconnecting: {ex.Message}");
+                lock (_deviceLock) DisconnectController(key);
+            }
+        }
+        lock (_deviceLock) controllers = _controllers.ToList();
+        _probeTemps = controllers
+            .SelectMany(kv => kv.Value.C.Probes
+                .Where(p => kv.Value.Status?.Temps.ContainsKey(p.Id) == true)
+                .Select(p => new SensorValue(p.Id, p.Name, kv.Value.C.Name, kv.Value.Status!.Temps[p.Id])))
+            .ToList();
+
+        // LINK coolant first; otherwise the liquid sensor of a Commander CORE AIO.
+        double? coolant = CoolantTemp(hub) ?? controllers.Select(kv => kv.Value.Status?.CoolantC).FirstOrDefault(c => c is not null);
         var failReasons = new List<string>();
 
         // Critical coolant with 5 °C hysteresis.
@@ -271,25 +368,9 @@ public sealed class ControlEngine : IDisposable
             var duties = new Dictionary<byte, byte>();
             foreach (var d in hub.Devices)
             {
-                var settings = profile.CoolingFor(d.Serial, d.Model.IsPump);
-                int target;
-                if (_critical || settings.Mode == CoolingMode.Max) target = 100;
-                else if (settings.Mode == CoolingMode.Fixed) target = settings.FixedDuty;
-                else
-                {
-                    var t = Resolve(settings.Source, settings.CustomSensorId, sensors, coolant);
-                    if (t is null)
-                    {
-                        target = 100;
-                        failReasons.Add($"{d.Name} ch{d.Channel}: sensor {settings.Source} missing");
-                    }
-                    else target = settings.Evaluate(t.Value);
-                }
-
-                // Ramp: up immediately, down at most 4%/s to avoid hunting.
+                int target = TargetDuty(profile, d.Serial, d.Model.IsPump, $"{d.Name} ch{d.Channel}", sensors, coolant, failReasons);
                 int prev = _duty.TryGetValue(d.Channel, out var p) ? p : target;
-                int next = target >= prev ? target : Math.Max(target, prev - 4);
-                next = LinkProtocol.ClampDuty(d.Model, next);
+                int next = LinkProtocol.ClampDuty(d.Model, Ramp(prev, target));
                 _duty[d.Channel] = next;
                 duties[d.Channel] = (byte)next;
             }
@@ -310,10 +391,48 @@ public sealed class ControlEngine : IDisposable
             }
         }
 
+        foreach (var (key, slot) in controllers)
+        {
+            var duties = new Dictionary<string, int>();
+            foreach (var ch in slot.C.Channels.Where(c => c.HasSpeed))
+            {
+                int target = TargetDuty(profile, ch.Id, ch.IsPump, $"{slot.C.Name} {ch.Name}", sensors, coolant, failReasons);
+                int prev = slot.Duty.TryGetValue(ch.Id, out var p) ? p : target;
+                int next = Math.Clamp(Ramp(prev, target), ch.MinDuty, 100);
+                slot.Duty[ch.Id] = next;
+                duties[ch.Id] = next;
+            }
+            if (duties.Count == 0) continue;
+            try { slot.C.SetDuties(duties); }
+            catch (Exception ex)
+            {
+                Log($"{slot.C.Name} speed write failed, reconnecting: {ex.Message}");
+                lock (_deviceLock) DisconnectController(key);
+            }
+        }
+
         if (psu is not null) ApplyPsuFan(psu, profile, sensors, coolant, failReasons);
 
         Publish(profile, sensors, hub, coolant, failReasons);
     }
+
+    /// <summary>Profile target for one fan or pump, with the critical-coolant and missing-sensor fail-safes.</summary>
+    private int TargetDuty(Profile profile, string id, bool isPump, string label, ISystemSensors? sensors, double? coolant, List<string> fail)
+    {
+        var settings = profile.CoolingFor(id, isPump);
+        if (_critical || settings.Mode == CoolingMode.Max) return 100;
+        if (settings.Mode == CoolingMode.Fixed) return settings.FixedDuty;
+        var t = Resolve(settings.Source, settings.CustomSensorId, sensors, coolant);
+        if (t is null)
+        {
+            fail.Add($"{label}: sensor {settings.Source} missing");
+            return 100;
+        }
+        return settings.Evaluate(t.Value);
+    }
+
+    /// <summary>Up immediately, down at most 4%/s to avoid hunting.</summary>
+    private static int Ramp(int prev, int target) => target >= prev ? target : Math.Max(target, prev - 4);
 
     private void ApplyPsuFan(IPsu psu, Profile profile, ISystemSensors? sensors, double? coolant, List<string> fail)
     {
@@ -364,7 +483,7 @@ public sealed class ControlEngine : IDisposable
             var (a, b) => Math.Max(a ?? double.MinValue, b ?? double.MinValue),
         },
         SensorSource.PsuTemp => _psuStatus?.CaseTempC,
-        SensorSource.Custom => s?.Temperatures.FirstOrDefault(t => t.Id == customId)?.Value,
+        SensorSource.Custom => (s?.Temperatures ?? []).Concat(_probeTemps).FirstOrDefault(t => t.Id == customId)?.Value,
         _ => null,
     };
 
@@ -379,15 +498,27 @@ public sealed class ControlEngine : IDisposable
                 d.Model.HasTemp || r?.TempC is not null);
         }).ToList() ?? [];
 
+        List<ControllerSlot> slots;
+        lock (_deviceLock) slots = _controllers.Values.ToList();
+        foreach (var slot in slots)
+            foreach (var ch in slot.C.Channels)
+            {
+                int? rpm = slot.Status?.Rpm.TryGetValue(ch.Id, out var r) == true ? r : null;
+                devices.Add(new DeviceState((byte)ch.Index, ch.Id, ch.Name, ch.Kind, ch.LedCount, rpm, null,
+                    slot.Duty.GetValueOrDefault(ch.Id), slot.Colors.GetValueOrDefault(ch.Id) ?? [], false, slot.C.Name));
+            }
+        var controllerInfo = slots.Select(s => new ControllerInfo(s.C.Name, s.C.Firmware, s.C.Serial,
+            s.C.Channels.Count, s.C.Probes.Count)).ToList();
+
         var snap = new EngineSnapshot(DateTime.Now,
             hub is not null, hub?.Name ?? "No LINK hub found", hub?.Firmware ?? "",
             devices, _psu is null ? null : _psuName, _psuStatus,
             sensors?.CpuTemp, sensors?.GpuTemp, sensors?.CpuLoad, sensors?.GpuLoad, coolant,
-            sensors?.Temperatures ?? [],
+            [.. sensors?.Temperatures ?? [], .. _probeTemps],
             fail.Count > 0, fail.Count > 0 ? string.Join("; ", fail.Distinct()) : null,
             profile.Name,
             sensors?.Cpu, sensors?.Gpu, sensors?.Memory, sensors?.Hardware ?? [],
-            _pawnIo);
+            _pawnIo, controllerInfo);
         Latest = snap;
         Updated?.Invoke(snap);
     }
@@ -404,6 +535,7 @@ public sealed class ControlEngine : IDisposable
         while (!ct.IsCancellationRequested)
         {
             var frameStart = clock.Elapsed;
+            bool dirty = _lightingDirty;
             ILinkHub? hub;
             lock (_deviceLock) hub = _hub;
 
@@ -432,10 +564,72 @@ public sealed class ControlEngine : IDisposable
             }
             else lastFrame = null;
 
+            LightControllers(clock.Elapsed.TotalSeconds, dirty, ct);
+            if (dirty && hub is null) _lightingDirty = false;
+
             var wait = TimeSpan.FromMilliseconds(33) - (clock.Elapsed - frameStart);
             if (wait > TimeSpan.Zero) ct.WaitHandle.WaitOne(wait);
         }
     }
+
+    private void LightControllers(double t, bool dirty, CancellationToken ct)
+    {
+        List<KeyValuePair<string, ControllerSlot>> slots;
+        lock (_deviceLock) slots = _controllers.Where(kv => kv.Value.C.SupportsLighting).ToList();
+        foreach (var (_, slot) in slots)
+        {
+            try
+            {
+                var profile = Volatile.Read(ref _profile);
+                var ports = slot.C.Channels.Where(c => c.Kind == LinkKind.LedStrip && c.LedCount > 0).ToList();
+                int total = ports.Sum(c => c.LedCount), offset = 0;
+                var colors = new Dictionary<string, Rgb[]>();
+                var frame = new byte[total * 3];
+                for (int i = 0; i < ports.Count; i++)
+                {
+                    var ch = ports[i];
+                    var s = profile.LightingFor(ch.Id);
+                    var leds = new Rgb[ch.LedCount];
+                    EffectRenderer.Render(s, t, new LedContext(i, offset, total), LightingTemp(s), leds);
+                    double scale = Math.Clamp(s.Brightness, 0, 100) / 100.0;
+                    for (int j = 0; j < leds.Length; j++)
+                    {
+                        leds[j] = leds[j].Scale(scale);
+                        int o = (offset + j) * 3;
+                        (frame[o], frame[o + 1], frame[o + 2]) = (leds[j].R, leds[j].G, leds[j].B);
+                    }
+                    colors[ch.Id] = leds;
+                    offset += ch.LedCount;
+                }
+                slot.Colors = colors;
+                // Software lighting needs a refresh every few seconds even when nothing changes.
+                bool changed = slot.LastFrame is null || dirty || !frame.AsSpan().SequenceEqual(slot.LastFrame);
+                if (changed || DateTime.UtcNow - slot.LastWrite > TimeSpan.FromSeconds(3))
+                {
+                    slot.C.WriteColors(colors);
+                    slot.LastFrame = frame;
+                    slot.LastWrite = DateTime.UtcNow;
+                }
+            }
+            catch (Exception ex)
+            {
+                Log($"{slot.C.Name} lighting write failed: {ex.Message}");
+                slot.LastFrame = null;
+                ct.WaitHandle.WaitOne(1000);
+            }
+        }
+    }
+
+    private double? LightingTemp(LightingSettings s) => s.Source switch
+    {
+        SensorSource.Coolant => Latest?.CoolantTemp,
+        SensorSource.Cpu => Latest?.CpuTemp,
+        SensorSource.Gpu => Latest?.GpuTemp,
+        SensorSource.CpuGpuMax => Math.Max(Latest?.CpuTemp ?? 0, Latest?.GpuTemp ?? 0),
+        SensorSource.PsuTemp => Latest?.Psu?.CaseTempC,
+        SensorSource.Custom => Latest?.Temperatures.FirstOrDefault(x => x.Id == s.CustomSensorId)?.Value,
+        _ => null,
+    };
 
     private byte[] RenderFrame(ILinkHub hub, Profile profile, double t)
     {
@@ -450,17 +644,7 @@ public sealed class ControlEngine : IDisposable
             if (d.LedCount == 0) continue;
             var s = profile.LightingFor(d.Serial);
             var leds = new Rgb[d.LedCount];
-            double? temp = s.Source switch
-            {
-                SensorSource.Coolant => Latest?.CoolantTemp,
-                SensorSource.Cpu => Latest?.CpuTemp,
-                SensorSource.Gpu => Latest?.GpuTemp,
-                SensorSource.CpuGpuMax => Math.Max(Latest?.CpuTemp ?? 0, Latest?.GpuTemp ?? 0),
-                SensorSource.PsuTemp => Latest?.Psu?.CaseTempC,
-                SensorSource.Custom => Latest?.Temperatures.FirstOrDefault(x => x.Id == s.CustomSensorId)?.Value,
-                _ => null,
-            };
-            EffectRenderer.Render(s, t, new LedContext(index, offset, total), temp, leds);
+            EffectRenderer.Render(s, t, new LedContext(index, offset, total), LightingTemp(s), leds);
 
             double scale = Math.Clamp(s.Brightness, 0, 100) / 100.0 * portLimit;
             for (int i = 0; i < leds.Length; i++)

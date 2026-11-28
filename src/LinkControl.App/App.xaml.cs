@@ -153,19 +153,12 @@ public partial class App : Application
         _tray.ContextMenuStrip = menu;
     }
 
+    // The app icon at the tray's size for the current DPI (16 px at 100%, 20 at 125%, 24 at 150%, ...).
     private static Drawing.Icon BuildIcon()
     {
-        using var bmp = new Drawing.Bitmap(32, 32);
-        using (var g = Drawing.Graphics.FromImage(bmp))
-        {
-            g.SmoothingMode = Drawing.Drawing2D.SmoothingMode.AntiAlias;
-            g.Clear(Drawing.Color.Transparent);
-            using var ring = new Drawing.Pen(Drawing.Color.FromArgb(0, 180, 255), 4);
-            g.DrawEllipse(ring, 4, 4, 24, 24);
-            using var hub = new Drawing.SolidBrush(Drawing.Color.FromArgb(255, 46, 136));
-            g.FillEllipse(hub, 12, 12, 8, 8);
-        }
-        return Drawing.Icon.FromHandle(bmp.GetHicon());
+        var res = GetResourceStream(new Uri("pack://application:,,,/Assets/LinkControl.ico"));
+        using var stream = res!.Stream;
+        return new Drawing.Icon(stream, Forms.SystemInformation.SmallIconSize);
     }
 
     private static void WriteCrashLog(Exception ex)

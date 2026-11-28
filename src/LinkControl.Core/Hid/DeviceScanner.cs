@@ -1,4 +1,5 @@
 using HidSharp;
+using LinkControl.Core.Devices.Controllers;
 using LinkControl.Core.Devices.Psu;
 
 namespace LinkControl.Core.Hid;
@@ -26,6 +27,33 @@ public static class DeviceScanner
             if (SafeOutLen(d) != 65) continue;
             yield return (d, model);
         }
+    }
+
+    /// <summary>
+    /// Commander PRO / CORE family and Lighting Node controllers, one entry per physical device
+    /// (the vendor interface with output reports, MI_00 preferred when a device exposes several).
+    /// </summary>
+    public static IEnumerable<(HidDevice Device, ControllerModel Model, string Serial)> FindControllers()
+    {
+        var found = DeviceList.Local.GetHidDevices(CorsairVid)
+            .Select(d => (Device: d, Model: ControllerCatalog.Find(d.ProductID)))
+            .Where(x => x.Model is not null && SafeOutLen(x.Device) >= 64)
+            .Select(x => (x.Device, Model: x.Model!, Serial: SafeSerial(x.Device)));
+        foreach (var group in found.GroupBy(x => (x.Model.Pid, x.Serial)))
+            yield return group.OrderBy(x => x.Device.DevicePath.Contains("mi_00", StringComparison.OrdinalIgnoreCase) ? 0 : 1).First();
+    }
+
+    private static string SafeSerial(HidDevice d)
+    {
+        try
+        {
+            var s = d.GetSerialNumber();
+            if (!string.IsNullOrWhiteSpace(s)) return s.Trim();
+        }
+        catch { }
+        // No serial: derive a stable id from the USB location part of the device path.
+        var location = d.DevicePath.Split('#').ElementAtOrDefault(2) ?? d.DevicePath;
+        return $"{d.ProductID:X4}-{location.Replace('&', '-').ToUpperInvariant()}";
     }
 
     public static IEnumerable<string> DescribeAll()

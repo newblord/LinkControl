@@ -1,4 +1,4 @@
-using System.Text.Json;
+﻿using System.Text.Json;
 using System.Text.Json.Serialization;
 
 namespace LinkControl.Core.Profiles;
@@ -96,6 +96,11 @@ public sealed class AppSettings
     public bool DemoMode { get; set; }
     /// <summary>Above this coolant temperature every fan and pump goes to 100%.</summary>
     public double CriticalCoolantC { get; set; } = 57;
+    /// <summary>
+    /// LED count per ARGB port of a Commander PRO / Lighting Node, keyed by channel id ("{serial}:led1").
+    /// These controllers can't detect what is plugged in; ports not listed use 30 LEDs.
+    /// </summary>
+    public Dictionary<string, int> ArgbLedCounts { get; set; } = [];
 }
 
 public static class Defaults

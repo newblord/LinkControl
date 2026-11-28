@@ -88,8 +88,13 @@ public partial class MainWindow : Window
     private void Render(EngineSnapshot s)
     {
         _snap = s;
-        HubStatusText.Text = s.HubConnected ? $"{s.HubName} · firmware {s.HubFirmware} · {s.Devices.Count} devices" : s.HubName;
-        HubDot.Fill = s.HubConnected ? Theme.Green : Theme.Red;
+        var parts = new List<string>();
+        if (s.HubConnected) parts.Add($"{s.HubName} · firmware {s.HubFirmware}");
+        parts.AddRange(s.Controllers.Select(c => c.Name));
+        HubStatusText.Text = parts.Count > 0
+            ? $"{string.Join(" · ", parts)} · {s.Devices.Count} devices"
+            : "No Corsair cooling controller found";
+        HubDot.Fill = s.AnyCoolingConnected ? Theme.Green : Theme.Red;
         double critical = _app.Settings.CriticalCoolantC;
 
         // --- Dashboard gauges
@@ -115,8 +120,8 @@ public partial class MainWindow : Window
         FailSafeBanner.Visibility = s.FailSafe ? Visibility.Visible : Visibility.Collapsed;
         FailSafeText.Text = $"Fail-safe active: {s.FailSafeReason}";
         DashProfileText.Text = s.ProfileName;
-        DashStateText.Text = s.FailSafe ? "Fail-safe active" : s.HubConnected ? "All systems normal" : "Waiting for hardware";
-        DashStateText.Foreground = s.FailSafe ? Theme.Red : s.HubConnected ? Theme.Green : Theme.Amber;
+        DashStateText.Text = s.FailSafe ? "Fail-safe active" : s.AnyCoolingConnected ? "All systems normal" : "Waiting for hardware";
+        DashStateText.Foreground = s.FailSafe ? Theme.Red : s.AnyCoolingConnected ? Theme.Green : Theme.Amber;
 
         // --- Devices (update in place to keep the UI calm)
         var key = string.Join(",", s.Devices.Select(d => d.Serial));
@@ -128,7 +133,22 @@ public partial class MainWindow : Window
             RebuildTargets(s.Devices);
         }
         else for (int i = 0; i < s.Devices.Count; i++) _devices[i].Update(s.Devices[i]);
-        NoDevicesText.Visibility = s.HubConnected ? Visibility.Collapsed : Visibility.Visible;
+        NoDevicesText.Visibility = s.AnyCoolingConnected ? Visibility.Collapsed : Visibility.Visible;
+
+        // PSU row: connected over its own USB cable, so it isn't part of s.Devices.
+        if (s.Psu is { } ps)
+        {
+            DevPsuRow.Visibility = Visibility.Visible;
+            double load = rated > 0 ? ps.OutputWatts / rated * 100 : 0;
+            DevPsuRing.Value = Math.Clamp(load, 0, 100);
+            DevPsuRing.Text = $"{load:0}%";
+            DevPsuName.Text = s.PsuName ?? "Power supply";
+            DevPsuSub.Text = $"USB · {rated:0} W · fan {(ps.FanSoftwareMode ? "software" : "hardware")} control";
+            DevPsuRpm.Text = ps.FanRpm > 0 ? $"{ps.FanRpm:N0} rpm" : "stopped";
+            DevPsuTemp.Text = $"{ps.CaseTempC:0.0} °C";
+            DevPsuPower.Text = ps.InputWatts is { } win ? $"{ps.OutputWatts:0} W out · {win:0} W from wall" : $"{ps.OutputWatts:0} W out";
+        }
+        else DevPsuRow.Visibility = Visibility.Collapsed;
 
         var fans = _devices.Where(d => d.HasSpeed && !d.IsPump).ToList();
         var pumps = _devices.Where(d => d.IsPump).ToList();
@@ -364,12 +384,13 @@ public partial class MainWindow : Window
 
     private void RenderSettingsStatus(EngineSnapshot s)
     {
-        StatusRing(GHub, s.HubConnected, s.HubConnected ? "OK" : "–");
+        StatusRing(GHub, s.AnyCoolingConnected, s.AnyCoolingConnected ? "OK" : "–");
         StatusRing(GPsuStat, s.Psu is not null, s.Psu is not null ? "OK" : "–");
         StatusRing(GCpuSensor, s.CpuTemp is not null, s.CpuTemp is { } c ? $"{c:0}°" : "–", warnOnly: true);
         GCritical.Value = _app.Settings.CriticalCoolantC;
         GCritical.Text = $"{_app.Settings.CriticalCoolantC:0}°";
         SetDevicesText.Text = (s.HubConnected ? $"{s.HubName}, firmware {s.HubFirmware}\n" : "LINK hub: not connected\n")
+                              + string.Concat(s.Controllers.Select(c => $"{c.Name}, firmware {c.Firmware} ({c.Channels} channels, {c.Probes} temp probe{(c.Probes == 1 ? "" : "s")})\n"))
                               + (s.PsuName ?? "PSU: not connected")
                               + (_app.IsDemo ? "\n(demo mode: simulated hardware)" : "");
     }
@@ -503,9 +524,10 @@ public partial class MainWindow : Window
         static bool Pump(DeviceState d) => d.Kind is Core.Devices.Link.LinkKind.AioPump or Core.Devices.Link.LinkKind.Pump;
 
         var cool = new List<Target> { new("All fans", "fans"), new("All pumps", "pumps", IsPump: true) };
-        cool.AddRange(devices.Where(Speed).Select(d => new Target($"{d.Name} (ch {d.Channel})", "device", d.Serial, Pump(d))));
+        static string Label(DeviceState d) => d.Parent == "iCUE LINK" ? $"{d.Name} (ch {d.Channel})" : $"{d.Parent} · {d.Name}";
+        cool.AddRange(devices.Where(Speed).Select(d => new Target(Label(d), "device", d.Serial, Pump(d))));
         var light = new List<Target> { new("All devices", "all") };
-        light.AddRange(devices.Where(d => d.LedCount > 0).Select(d => new Target($"{d.Name} (ch {d.Channel})", "device", d.Serial)));
+        light.AddRange(devices.Where(d => d.LedCount > 0).Select(d => new Target(Label(d), "device", d.Serial)));
 
         var prevCool = CoolTarget.SelectedItem as Target;
         var prevLight = LightTarget.SelectedItem as Target;

@@ -1,4 +1,4 @@
-using System.ComponentModel;
+﻿using System.ComponentModel;
 using System.Runtime.CompilerServices;
 using System.Windows;
 using System.Windows.Media;
@@ -36,9 +36,11 @@ public sealed class DeviceVm : Observable
         Kind = s.Kind;
         HasSpeed = s.Kind is LinkKind.Fan or LinkKind.AioPump or LinkKind.Pump;
         IsPump = s.Kind is LinkKind.AioPump or LinkKind.Pump;
-        ShortName = s.Name.Replace("iCUE LINK ", "");
-        ChannelText = $"Channel {s.Channel}";
-        Sub = $"Channel {s.Channel} · {s.LedCount} LEDs · {s.Serial}";
+        bool link = s.Parent == "iCUE LINK";
+        ShortName = link ? s.Name.Replace("iCUE LINK ", "") : s.Name;
+        ChannelText = link ? $"Channel {s.Channel}" : s.Parent;
+        Sub = link ? $"Channel {s.Channel} · {s.LedCount} LEDs · {s.Serial}"
+            : s.Kind == LinkKind.LedStrip ? $"{s.Parent} · {s.LedCount} LEDs" : s.Parent;
         RingBrush = IsPump ? Theme.Green : Theme.Cyan;
         Update(s);
     }
