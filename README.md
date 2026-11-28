@@ -197,6 +197,20 @@ iscc /DAppVersion=0.2.0 /DSourceDir=$PWD\out\publish installer\LinkControl.iss  
 - Code signing for the installer
 - Firmware updates (use iCUE for those)
 
+## Updates
+
+LinkControl checks GitHub for a newer release at start-up and every 12 hours (Settings → **Check for updates**). When
+one is out you get a tray notification, and Settings and the tray menu offer **Install**:
+
+1. the installer is downloaded from the GitHub release over HTTPS and checked against the release's `SHA256SUMS.txt`
+   (a mismatch is deleted and nothing is installed)
+2. LinkControl closes, so the fans, pump, PSU and lighting run on their own control for a few seconds
+3. setup runs silently with your previous install options, and LinkControl starts again
+
+Turn on **Install updates automatically** to skip the question. The check only sends a request to the public GitHub
+API (with a `LinkControl/<version>` user agent). Copies built from source can't update themselves; the button opens the
+release page instead.
+
 ## Logs and problem reports
 
 Everything LinkControl does, and every error with its full stack trace, goes to a daily log in

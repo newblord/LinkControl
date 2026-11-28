@@ -63,6 +63,8 @@ public partial class MainWindow : Window
         LoadSettingsUi();
 
         _app.Engine.Updated += OnSnapshot;
+        _app.UpdateChanged += () => Dispatcher.BeginInvoke(RenderUpdate);
+        RenderUpdate();
         _app.Engine.Logged += line => Dispatcher.BeginInvoke(() => AppendLog(line));
         foreach (var line in _app.Engine.LogLines) AppendLog(line);
         if (_app.Engine.Latest is { } s) OnSnapshot(s);
@@ -384,6 +386,26 @@ public partial class MainWindow : Window
     }
 
     private void ReportProblem_Click(object sender, RoutedEventArgs e) => _app.ReportProblem();
+
+    private async void CheckUpdate_Click(object sender, RoutedEventArgs e) => await _app.CheckForUpdatesAsync(userInitiated: true);
+    private async void InstallUpdate_Click(object sender, RoutedEventArgs e) => await _app.InstallUpdateAsync();
+    private void ReleaseNotes_Click(object sender, RoutedEventArgs e) => _app.OpenReleaseNotes();
+
+    private void RenderUpdate()
+    {
+        UpdateText.Text = _app.Update == UpdateState.Idle
+            ? $"LinkControl {App.Version}{(App.IsInstalledCopy ? "" : " (built from source: updates open the release page)")}"
+            : _app.UpdateMessage;
+        UpdateText.Foreground = _app.Update switch
+        {
+            UpdateState.Available => Theme.Green,
+            UpdateState.Failed => Theme.Amber,
+            _ => Theme.Muted,
+        };
+        InstallUpdateBtn.Visibility = _app.Update == UpdateState.Available ? Visibility.Visible : Visibility.Collapsed;
+        InstallUpdateBtn.Content = _app.LatestRelease is { } r ? $"Install {r.Version.ToString(3)}" : "Install update";
+        CheckUpdateBtn.IsEnabled = _app.Update is not (UpdateState.Checking or UpdateState.Downloading or UpdateState.Installing);
+    }
 
     private void OpenLogs_Click(object sender, RoutedEventArgs e)
     {
@@ -905,6 +927,8 @@ public partial class MainWindow : Window
         SetDemo.IsChecked = s.DemoMode;
         SetCoreLighting.IsChecked = s.CommanderCoreLighting;
         SetRgbMemory.IsChecked = s.RgbMemory;
+        SetCheckUpdates.IsChecked = s.CheckForUpdates;
+        SetAutoUpdate.IsChecked = s.AutoInstallUpdates;
         SetCritical.Value = s.CriticalCoolantC;
         SetCriticalLabel.Text = $"Critical coolant temperature: {s.CriticalCoolantC:0} °C";
         _loading = false;
@@ -916,6 +940,8 @@ public partial class MainWindow : Window
         _app.Settings.DemoMode = SetDemo.IsChecked == true;
         _app.Settings.CommanderCoreLighting = SetCoreLighting.IsChecked == true;
         _app.Settings.RgbMemory = SetRgbMemory.IsChecked == true;
+        _app.Settings.CheckForUpdates = SetCheckUpdates.IsChecked == true;
+        _app.Settings.AutoInstallUpdates = SetAutoUpdate.IsChecked == true;
         _app.SaveSettings();
     }
 

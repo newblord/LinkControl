@@ -54,9 +54,14 @@ public partial class App : Application
         Engine.Start();
 
         CreateTray();
+        bool justUpdated = e.Args.Contains("--updated");
+        StartUpdateChecks(justUpdated);
 
-        bool minimized = e.Args.Contains("--minimized") && Settings.StartMinimized;
+        // After an in-app update, come back the way LinkControl usually starts (normally in the tray).
+        bool minimized = (e.Args.Contains("--minimized") || justUpdated) && Settings.StartMinimized;
         if (!minimized) ShowMainWindow();
+        if (justUpdated && _tray is not null)
+            _tray.ShowBalloonTip(5000, "LinkControl updated", $"Now running version {Version}.", Forms.ToolTipIcon.Info);
         Dispatcher.BeginInvoke(OfferReportForPreviousCrash, System.Windows.Threading.DispatcherPriority.ApplicationIdle);
     }
 
@@ -176,8 +181,16 @@ public partial class App : Application
     protected override void OnExit(ExitEventArgs e)
     {
         Engine?.Stop();
-        _singleInstance?.Dispose();
+        ReleaseSingleInstance();
         base.OnExit(e);
+    }
+
+    private void ReleaseSingleInstance()
+    {
+        if (_singleInstance is null) return;
+        try { _singleInstance.ReleaseMutex(); } catch { }
+        _singleInstance.Dispose();
+        _singleInstance = null;
     }
 
     // ---------------------------------------------------------------- tray
@@ -217,6 +230,11 @@ public partial class App : Application
             menu.Items.Add(item);
         }
         menu.Items.Add(new Forms.ToolStripSeparator());
+        if (LatestRelease is { } update)
+        {
+            menu.Items.Add($"Install update {update.Version.ToString(3)}", null, async (_, _) => await InstallUpdateAsync());
+            menu.Items.Add(new Forms.ToolStripSeparator());
+        }
         menu.Items.Add("Exit (return control to hardware)", null, (_, _) => ExitApp());
         _tray.ContextMenuStrip?.Dispose();
         _tray.ContextMenuStrip = menu;

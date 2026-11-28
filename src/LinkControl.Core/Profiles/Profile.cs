@@ -108,6 +108,10 @@ public sealed class AppSettings
     public bool CommanderCoreLighting { get; set; }
     /// <summary>Drive Corsair RGB memory (needs the PawnIO driver). Off: modules keep their own lighting.</summary>
     public bool RgbMemory { get; set; } = true;
+    /// <summary>Look for a newer release on GitHub at start-up and every 12 hours.</summary>
+    public bool CheckForUpdates { get; set; } = true;
+    /// <summary>Download, verify and install new releases without asking (installed copies only).</summary>
+    public bool AutoInstallUpdates { get; set; }
 }
 
 public static class Defaults

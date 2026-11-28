@@ -67,6 +67,8 @@ Filename: "{sys}\sc.exe"; Parameters: "config CorsairService start= demand"; Fla
 Filename: "{sys}\sc.exe"; Parameters: "config CorsairDeviceControlService start= demand"; Flags: runhidden; Tasks: corsairmanual
 Filename: "{sys}\schtasks.exe"; Parameters: "/Create /F /TN ""LinkControl"" /SC ONLOGON /RL HIGHEST /TR ""\""{app}\{#AppExe}\"" --minimized"""; Flags: runhidden; Tasks: startup
 Filename: "{app}\{#AppExe}"; Description: "{cm:LaunchProgram,{#AppName}}"; Flags: nowait postinstall skipifsilent
+; In-app updates run setup with /SILENT /relaunch=1: start the new version afterwards.
+Filename: "{app}\{#AppExe}"; Parameters: "--updated"; Flags: nowait; Check: RelaunchAfterUpdate
 
 [UninstallRun]
 Filename: "{sys}\schtasks.exe"; Parameters: "/Delete /F /TN ""LinkControl"""; Flags: runhidden; RunOnceId: "DeleteStartupTask"
@@ -105,6 +107,11 @@ begin
           'LinkControl still works; you can install it later from the System screen.', mbInformation, MB_OK, IDOK);
     end;
   end;
+end;
+
+function RelaunchAfterUpdate(): Boolean;
+begin
+  Result := ExpandConstant('{param:relaunch|0}') = '1';
 end;
 
 function NeedRestart(): Boolean;
