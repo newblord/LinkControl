@@ -695,10 +695,95 @@
 
             <!-- ===================== SYSTEM -->
             <TabItem Header="System" Tag="&#xE7F4;">
-                <ScrollViewer VerticalScrollBarVisibility="Auto">
+                <ScrollViewer VerticalScrollBarVisibility="Auto" Focusable="False" FocusVisualStyle="{x:Null}">
                     <StackPanel Margin="0,0,10,0">
-                        <TextBlock Text="System" Style="{StaticResource H1}"/>
+                        <StackPanel.Resources>
+                            <!-- Columns shared by the sensor table's header and rows. -->
+                            <DataTemplate x:Key="SensorRow" DataType="{x:Type local:SensorRowVm}">
+                                <Border BorderBrush="{StaticResource PanelBorder}" BorderThickness="0,1,0,0" Padding="0,3" Visibility="{Binding Visibility}">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="30"/>
+                                            <ColumnDefinition Width="86"/>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="92"/>
+                                            <ColumnDefinition Width="84"/>
+                                            <ColumnDefinition Width="84"/>
+                                        </Grid.ColumnDefinitions>
+                                        <Button Style="{StaticResource IconButton}" Content="{Binding PinGlyph}" Foreground="{Binding PinBrush}" ToolTip="{Binding PinTip}"
+                                                Click="PinSensor_Click" Margin="0" HorizontalAlignment="Left"/>
+                                        <TextBlock Grid.Column="1" Text="{Binding Kind}" Foreground="{Binding KindBrush}" FontSize="12" VerticalAlignment="Center"/>
+                                        <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                                            <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis"/>
+                                            <!-- In the Pinned list, also say which device it's from. -->
+                                            <TextBlock Text="{Binding Group}" Style="{StaticResource Label}" Margin="10,0,0,0" VerticalAlignment="Center"
+                                                       Visibility="{Binding Tag, RelativeSource={RelativeSource AncestorType=ItemsControl}}"/>
+                                        </StackPanel>
+                                        <TextBlock Grid.Column="3" Text="{Binding Value}" HorizontalAlignment="Right" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                                        <TextBlock Grid.Column="4" Text="{Binding Min}" HorizontalAlignment="Right" Foreground="{StaticResource Muted}" VerticalAlignment="Center"/>
+                                        <TextBlock Grid.Column="5" Text="{Binding Max}" HorizontalAlignment="Right" Foreground="{StaticResource Muted}" VerticalAlignment="Center"/>
+                                    </Grid>
+                                </Border>
+                            </DataTemplate>
+                            <DataTemplate x:Key="SensorHeader">
+                                <Grid Margin="0,0,0,2">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="30"/>
+                                        <ColumnDefinition Width="86"/>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="92"/>
+                                        <ColumnDefinition Width="84"/>
+                                        <ColumnDefinition Width="84"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Grid.Column="1" Text="Type" Style="{StaticResource Label}"/>
+                                    <TextBlock Grid.Column="2" Text="Sensor" Style="{StaticResource Label}"/>
+                                    <TextBlock Grid.Column="3" Text="Now" Style="{StaticResource Label}" HorizontalAlignment="Right"/>
+                                    <TextBlock Grid.Column="4" Text="Min" Style="{StaticResource Label}" HorizontalAlignment="Right"/>
+                                    <TextBlock Grid.Column="5" Text="Max" Style="{StaticResource Label}" HorizontalAlignment="Right"/>
+                                </Grid>
+                            </DataTemplate>
+                            <!-- One device's sensors as a card, like the CPU and GPU cards. Click the heading to open or close it. -->
+                            <DataTemplate x:Key="SensorCard" DataType="{x:Type local:SensorGroupVm}">
+                                <Border Style="{StaticResource Card}" Visibility="{Binding Visibility}">
+                                    <StackPanel>
+                                        <Button Click="SensorGroup_Click" Cursor="Hand" FocusVisualStyle="{x:Null}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
+                                            <Button.Template>
+                                                <ControlTemplate TargetType="Button">
+                                                    <Border Background="Transparent">
+                                                        <ContentPresenter HorizontalAlignment="Stretch"/>
+                                                    </Border>
+                                                </ControlTemplate>
+                                            </Button.Template>
+                                            <DockPanel>
+                                                <TextBlock DockPanel.Dock="Right" Text="{Binding CountText}" Style="{StaticResource Label}" VerticalAlignment="Center"/>
+                                                <TextBlock Text="{Binding Chevron}" FontFamily="{StaticResource Icons}" FontSize="12" Foreground="{StaticResource Muted}"
+                                                           VerticalAlignment="Center" Width="20"/>
+                                                <StackPanel>
+                                                    <TextBlock Text="{Binding Type}" Style="{StaticResource Label}"/>
+                                                    <TextBlock Text="{Binding Title}" Style="{StaticResource Big}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Title}"/>
+                                                </StackPanel>
+                                            </DockPanel>
+                                        </Button>
+                                        <StackPanel Visibility="{Binding RowsVisibility}" Margin="0,12,0,0">
+                                            <ContentControl ContentTemplate="{StaticResource SensorHeader}" Focusable="False"/>
+                                            <ItemsControl ItemsSource="{Binding Rows}" ItemTemplate="{StaticResource SensorRow}" Tag="{x:Static Visibility.Collapsed}" Focusable="False"/>
+                                        </StackPanel>
+                                    </StackPanel>
+                                </Border>
+                            </DataTemplate>
+                        </StackPanel.Resources>
 
+                        <DockPanel>
+                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Top" Margin="0,2,14,0">
+                                <TextBlock Text="History" Style="{StaticResource Label}" VerticalAlignment="Center" Margin="0,0,10,6"/>
+                                <RadioButton x:Name="SysWin10" Style="{StaticResource Chip}" GroupName="SysWin" Content="10 min" IsChecked="True" Checked="SysWindow_Checked"/>
+                                <RadioButton x:Name="SysWin30" Style="{StaticResource Chip}" GroupName="SysWin" Content="30 min" Checked="SysWindow_Checked"/>
+                                <RadioButton x:Name="SysWin60" Style="{StaticResource Chip}" GroupName="SysWin" Content="60 min" Checked="SysWindow_Checked"/>
+                            </StackPanel>
+                            <TextBlock Text="System" Style="{StaticResource H1}"/>
+                        </DockPanel>
+
+                        <!-- Shown while the PawnIO driver is missing; its status lives in Settings. -->
                         <Border x:Name="PawnIoBanner" Background="#33280F" BorderBrush="{StaticResource Amber}" BorderThickness="1" CornerRadius="12" Padding="16,12" Margin="0,0,14,14">
                             <DockPanel>
                                 <Button DockPanel.Dock="Right" Style="{StaticResource ChipButton}" Content="Install CPU sensor driver" Click="InstallPawnIo_Click" VerticalAlignment="Center" Margin="12,0,0,0"/>
@@ -731,7 +816,14 @@
                                             <TextBlock x:Name="SysCpuValues" Grid.Column="1" LineHeight="24"/>
                                         </Grid>
                                     </Grid>
-                                    <DockPanel Margin="0,14,0,0">
+                                    <StackPanel Orientation="Horizontal" Margin="0,14,0,4">
+                                        <Rectangle Width="14" Height="3" Fill="{StaticResource Accent}" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                                        <TextBlock Text="Temperature" Style="{StaticResource Label}"/>
+                                        <Rectangle Width="14" Height="3" Fill="{StaticResource Green}" VerticalAlignment="Center" Margin="14,0,6,0"/>
+                                        <TextBlock Text="Load" Style="{StaticResource Label}"/>
+                                    </StackPanel>
+                                    <c:TempLoadChart x:Name="SysCpuChart" Height="150"/>
+                                    <DockPanel Margin="0,10,0,0">
                                         <TextBlock x:Name="SysCpuLoadText" DockPanel.Dock="Right" Foreground="{StaticResource Muted}"/>
                                         <TextBlock Text="Load" Style="{StaticResource Label}"/>
                                     </DockPanel>
@@ -758,7 +850,14 @@
                                             <TextBlock x:Name="SysGpuValues" Grid.Column="1" LineHeight="24"/>
                                         </Grid>
                                     </Grid>
-                                    <DockPanel Margin="0,14,0,0">
+                                    <StackPanel Orientation="Horizontal" Margin="0,14,0,4">
+                                        <Rectangle Width="14" Height="3" Fill="{StaticResource Accent}" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                                        <TextBlock Text="Temperature" Style="{StaticResource Label}"/>
+                                        <Rectangle Width="14" Height="3" Fill="{StaticResource Green}" VerticalAlignment="Center" Margin="14,0,6,0"/>
+                                        <TextBlock Text="Load" Style="{StaticResource Label}"/>
+                                    </StackPanel>
+                                    <c:TempLoadChart x:Name="SysGpuChart" Height="150"/>
+                                    <DockPanel Margin="0,10,0,0">
                                         <TextBlock x:Name="SysVramText" DockPanel.Dock="Right" Foreground="{StaticResource Muted}"/>
                                         <TextBlock Text="Video memory" Style="{StaticResource Label}"/>
                                     </DockPanel>
@@ -767,13 +866,14 @@
                             </Border>
                         </UniformGrid>
 
-                        <Grid>
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*"/>
-                                <ColumnDefinition Width="*"/>
-                            </Grid.ColumnDefinitions>
-                            <Border Style="{StaticResource Card}">
-                                <DockPanel>
+                        <!-- Memory: usage, then each installed stick (its temperature, and its sensors when opened). -->
+                        <Border Style="{StaticResource Card}">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="340"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <DockPanel VerticalAlignment="Top">
                                     <c:RingGauge x:Name="SysMem" Width="96" Height="96" Thickness="9" Fill="{StaticResource Green}" DockPanel.Dock="Left"/>
                                     <StackPanel VerticalAlignment="Center" Margin="18,0,0,0">
                                         <TextBlock Text="Memory" Style="{StaticResource Label}"/>
@@ -781,75 +881,81 @@
                                         <TextBlock x:Name="SysMemSub" Style="{StaticResource Label}"/>
                                     </StackPanel>
                                 </DockPanel>
-                            </Border>
-                            <Border Grid.Column="1" Style="{StaticResource Card}">
-                                <DockPanel>
-                                    <c:RingGauge x:Name="SysDriver" Width="96" Height="96" Thickness="9" TextSize="16" DockPanel.Dock="Left"/>
-                                    <StackPanel VerticalAlignment="Center" Margin="18,0,0,0">
-                                        <TextBlock Text="Sensor driver (PawnIO)" Style="{StaticResource Label}"/>
-                                        <TextBlock x:Name="SysDriverText" Style="{StaticResource Big}" Margin="0,4,0,0"/>
-                                        <TextBlock x:Name="SysDriverSub" Style="{StaticResource Label}" TextWrapping="Wrap"/>
-                                    </StackPanel>
-                                </DockPanel>
-                            </Border>
-                        </Grid>
-
-                        <Border Style="{StaticResource Card}">
-                            <StackPanel>
-                                <DockPanel>
-                                    <TextBlock x:Name="SensorCountText" DockPanel.Dock="Right" Style="{StaticResource Label}"/>
-                                    <TextBlock Text="All sensors" Style="{StaticResource Label}"/>
-                                </DockPanel>
-                                <ItemsControl x:Name="SensorGroups" Margin="0,8,0,0">
+                                <ItemsControl x:Name="MemoryModules" Grid.Column="1" Focusable="False" VerticalAlignment="Top">
                                     <ItemsControl.ItemTemplate>
                                         <DataTemplate DataType="{x:Type local:SensorGroupVm}">
-                                            <StackPanel Margin="0,8,0,6">
-                                                <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
-                                                    <TextBlock Text="{Binding Title}" FontWeight="SemiBold"/>
-                                                    <TextBlock Text="{Binding Type}" Style="{StaticResource Label}" Margin="10,1,0,0"/>
-                                                </StackPanel>
-                                                <Grid Margin="0,0,0,2">
-                                                    <Grid.ColumnDefinitions>
-                                                        <ColumnDefinition Width="90"/>
-                                                        <ColumnDefinition Width="*"/>
-                                                        <ColumnDefinition Width="120"/>
-                                                        <ColumnDefinition Width="120"/>
-                                                        <ColumnDefinition Width="120"/>
-                                                    </Grid.ColumnDefinitions>
-                                                    <TextBlock Text="Type" Style="{StaticResource Label}"/>
-                                                    <TextBlock Grid.Column="1" Text="Sensor" Style="{StaticResource Label}"/>
-                                                    <TextBlock Grid.Column="2" Text="Now" Style="{StaticResource Label}" HorizontalAlignment="Right"/>
-                                                    <TextBlock Grid.Column="3" Text="Min" Style="{StaticResource Label}" HorizontalAlignment="Right"/>
-                                                    <TextBlock Grid.Column="4" Text="Max" Style="{StaticResource Label}" HorizontalAlignment="Right"/>
-                                                </Grid>
-                                                <ItemsControl ItemsSource="{Binding Rows}">
-                                                    <ItemsControl.ItemTemplate>
-                                                        <DataTemplate DataType="{x:Type local:SensorRowVm}">
-                                                            <Border BorderBrush="{StaticResource PanelBorder}" BorderThickness="0,1,0,0" Padding="0,4">
-                                                                <Grid>
-                                                                    <Grid.ColumnDefinitions>
-                                                                        <ColumnDefinition Width="90"/>
-                                                                        <ColumnDefinition Width="*"/>
-                                                                        <ColumnDefinition Width="120"/>
-                                                                        <ColumnDefinition Width="120"/>
-                                                                        <ColumnDefinition Width="120"/>
-                                                                    </Grid.ColumnDefinitions>
-                                                                    <TextBlock Text="{Binding Kind}" Foreground="{Binding KindBrush}" FontSize="12"/>
-                                                                    <TextBlock Grid.Column="1" Text="{Binding Name}" TextTrimming="CharacterEllipsis"/>
-                                                                    <TextBlock Grid.Column="2" Text="{Binding Value}" HorizontalAlignment="Right" FontWeight="SemiBold"/>
-                                                                    <TextBlock Grid.Column="3" Text="{Binding Min}" HorizontalAlignment="Right" Foreground="{StaticResource Muted}"/>
-                                                                    <TextBlock Grid.Column="4" Text="{Binding Max}" HorizontalAlignment="Right" Foreground="{StaticResource Muted}"/>
-                                                                </Grid>
+                                            <StackPanel Visibility="{Binding Visibility}" Margin="0,0,0,6">
+                                                <Button Click="SensorGroup_Click" Cursor="Hand" FocusVisualStyle="{x:Null}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
+                                                    <Button.Template>
+                                                        <ControlTemplate TargetType="Button">
+                                                            <Border Background="Transparent" BorderBrush="{StaticResource PanelBorder}" BorderThickness="0,0,0,1" Padding="0,6">
+                                                                <ContentPresenter HorizontalAlignment="Stretch"/>
                                                             </Border>
-                                                        </DataTemplate>
-                                                    </ItemsControl.ItemTemplate>
-                                                </ItemsControl>
+                                                        </ControlTemplate>
+                                                    </Button.Template>
+                                                    <DockPanel>
+                                                        <TextBlock DockPanel.Dock="Right" Text="{Binding CountText}" Style="{StaticResource Label}" VerticalAlignment="Center" Margin="16,0,0,0"/>
+                                                        <TextBlock DockPanel.Dock="Right" Text="{Binding Headline}" FontSize="15" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                                                        <TextBlock Text="{Binding Chevron}" FontFamily="{StaticResource Icons}" FontSize="12" Foreground="{StaticResource Muted}"
+                                                                   VerticalAlignment="Center" Width="20"/>
+                                                        <TextBlock Text="{Binding Title}" FontWeight="SemiBold" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" ToolTip="{Binding Title}"/>
+                                                    </DockPanel>
+                                                </Button>
+                                                <StackPanel Visibility="{Binding RowsVisibility}" Margin="0,8,0,4">
+                                                    <ContentControl ContentTemplate="{StaticResource SensorHeader}" Focusable="False"/>
+                                                    <ItemsControl ItemsSource="{Binding Rows}" ItemTemplate="{StaticResource SensorRow}" Tag="{x:Static Visibility.Collapsed}" Focusable="False"/>
+                                                </StackPanel>
                                             </StackPanel>
                                         </DataTemplate>
                                     </ItemsControl.ItemTemplate>
                                 </ItemsControl>
+                            </Grid>
+                        </Border>
+
+                        <!-- Sensors: search and filters, then pinned sensors, then a card per device in two columns. -->
+                        <Border Style="{StaticResource Card}">
+                            <StackPanel>
+                                <DockPanel>
+                                    <TextBlock x:Name="SensorCountText" DockPanel.Dock="Right" Style="{StaticResource Label}" VerticalAlignment="Center"/>
+                                    <TextBlock Text="Sensors" FontSize="16" FontWeight="SemiBold"/>
+                                </DockPanel>
+                                <WrapPanel Margin="0,12,0,0">
+                                    <Grid Width="260" Margin="0,0,16,6">
+                                        <TextBox x:Name="SensorSearch" TextChanged="SensorFilter_Changed" Padding="26,0,0,0" VerticalContentAlignment="Center"
+                                                 ToolTip="Search sensor and device names, e.g. &quot;cpu temp&quot; or &quot;fan&quot;"/>
+                                        <TextBlock Text="&#xE721;" FontFamily="{StaticResource Icons}" Foreground="{StaticResource Muted}" IsHitTestVisible="False"
+                                                   VerticalAlignment="Center" Margin="9,0,0,0"/>
+                                    </Grid>
+                                    <WrapPanel x:Name="SensorKinds" VerticalAlignment="Center" Margin="0,0,10,0"/>
+                                    <CheckBox x:Name="SensorShowAll" Style="{StaticResource Toggle}" Content="Show unchanging sensors" Margin="0,0,16,6" VerticalAlignment="Center"
+                                              Checked="SensorFilter_Changed" Unchecked="SensorFilter_Changed"
+                                              ToolTip="Sensors whose reading hasn't changed since LinkControl started: idle fan headers, unused inputs, or values the sensor library can't read on this board."/>
+                                    <Button Style="{StaticResource ChipButton}" Content="Open all" Click="SensorExpandAll_Click" VerticalAlignment="Center"/>
+                                    <Button Style="{StaticResource ChipButton}" Content="Close all" Click="SensorCollapseAll_Click" VerticalAlignment="Center"/>
+                                </WrapPanel>
+                                <TextBlock x:Name="SensorNoMatch" Text="No sensors match." Foreground="{StaticResource Muted}" Margin="0,8,0,0" Visibility="Collapsed"/>
                             </StackPanel>
                         </Border>
+
+                        <Border x:Name="PinnedSection" Style="{StaticResource Card}" Visibility="Collapsed">
+                            <StackPanel>
+                                <StackPanel Orientation="Horizontal" Margin="0,0,0,12">
+                                    <TextBlock Text="&#xE735;" FontFamily="{StaticResource Icons}" Foreground="{StaticResource Amber}" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                                    <TextBlock Text="Pinned" Style="{StaticResource Big}"/>
+                                </StackPanel>
+                                <ContentControl ContentTemplate="{StaticResource SensorHeader}" Focusable="False"/>
+                                <ItemsControl x:Name="PinnedList" ItemTemplate="{StaticResource SensorRow}" Tag="{x:Static Visibility.Visible}" Focusable="False"/>
+                            </StackPanel>
+                        </Border>
+
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <ItemsControl x:Name="SensorCardsLeft" ItemTemplate="{StaticResource SensorCard}" Focusable="False" VerticalAlignment="Top"/>
+                            <ItemsControl x:Name="SensorCardsRight" Grid.Column="1" ItemTemplate="{StaticResource SensorCard}" Focusable="False" VerticalAlignment="Top"/>
+                        </Grid>
                     </StackPanel>
                 </ScrollViewer>
             </TabItem>
@@ -920,6 +1026,16 @@
                                 <TextBlock x:Name="SetDevicesText" TextWrapping="Wrap"/>
                                 <TextBlock Foreground="{StaticResource Muted}" TextWrapping="Wrap" Margin="0,12,0,0" FontSize="12"
                                            Text="LinkControl and iCUE can't drive the same hardware at once. Quit iCUE and set CorsairService and CorsairDeviceControlService to Manual before using LinkControl."/>
+                                <TextBlock Text="Sensor driver (PawnIO)" Style="{StaticResource FieldLabel}"/>
+                                <DockPanel>
+                                    <c:RingGauge x:Name="SysDriver" Width="56" Height="56" Thickness="6" TextSize="12" DockPanel.Dock="Left"/>
+                                    <StackPanel VerticalAlignment="Center" Margin="12,0,0,0">
+                                        <TextBlock x:Name="SysDriverText" FontWeight="SemiBold"/>
+                                        <TextBlock x:Name="SysDriverSub" Style="{StaticResource Label}" TextWrapping="Wrap"/>
+                                        <Button x:Name="SetDriverInstall" Style="{StaticResource ChipButton}" Content="Install CPU sensor driver" Click="InstallPawnIo_Click"
+                                                HorizontalAlignment="Left" Margin="0,6,0,0" Visibility="Collapsed"/>
+                                    </StackPanel>
+                                </DockPanel>
                                 <TextBlock Text="LCD screen" Style="{StaticResource FieldLabel}"/>
                                 <Grid Margin="0,0,0,8">
                                     <Grid.ColumnDefinitions>

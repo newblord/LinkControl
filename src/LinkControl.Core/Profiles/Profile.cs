@@ -130,6 +130,8 @@ public sealed class AppSettings
     public double EnergyPricePerKwh { get; set; }
     /// <summary>Shown before the cost, e.g. "$", "€", "£".</summary>
     public string EnergyCurrency { get; set; } = "$";
+    /// <summary>Sensor ids starred on the System screen; they're listed first.</summary>
+    public List<string> PinnedSensors { get; set; } = [];
 }
 
 public static class Defaults

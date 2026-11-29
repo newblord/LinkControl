@@ -18,6 +18,9 @@ public partial class App : Application
     public ProfileStore Store { get; private set; } = null!;
     /// <summary>Power history and energy per day, fed from every engine snapshot that has PSU readings.</summary>
     public LinkControl.Core.Power.PowerMeter Power { get; private set; } = null!;
+    /// <summary>CPU and GPU temperature and load over the last hour, for the System screen.</summary>
+    public TempLoadHistory CpuHistory { get; } = new();
+    public TempLoadHistory GpuHistory { get; } = new();
     public AppSettings Settings { get; private set; } = null!;
     public List<Profile> Profiles { get; private set; } = [];
     public Profile ActiveProfile { get; private set; } = null!;
@@ -55,7 +58,13 @@ public partial class App : Application
         IsDemo = Settings.DemoMode || e.Args.Contains("--demo");
         Engine = new ControlEngine(ActiveProfile, Settings, IsDemo);
         Power = new LinkControl.Core.Power.PowerMeter(Path.Combine(Store.Root, "energy.json"));
-        Engine.Updated += snap => { if (snap.Psu is { } psu) Power.Add(DateTime.Now, psu.OutputWatts, psu.InputWatts); };
+        Engine.Updated += snap =>
+        {
+            var now = DateTime.Now;
+            if (snap.Psu is { } psu) Power.Add(now, psu.OutputWatts, psu.InputWatts);
+            CpuHistory.Add(now, snap.Cpu?.Temp ?? snap.CpuTemp, snap.Cpu?.Load ?? snap.CpuLoad);
+            GpuHistory.Add(now, snap.Gpu?.Temp ?? snap.GpuTemp, snap.Gpu?.Load ?? snap.GpuLoad);
+        };
         Engine.Start();
         Lcd = new LcdService(this);
         Lcd.Start();

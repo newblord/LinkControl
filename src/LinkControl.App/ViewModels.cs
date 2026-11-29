@@ -244,12 +244,15 @@ public sealed class ColorVm : Observable
 public sealed class SensorRowVm : Observable
 {
     private string _value = "", _min = "", _max = "";
+    private bool _pinned;
+    private Visibility _visibility = Visibility.Visible;
 
-    public SensorRowVm(string id, string name, string kind)
+    public SensorRowVm(string id, string name, string kind, string group)
     {
         Id = id;
         Name = name;
         Kind = kind;
+        Group = group;
         KindBrush = kind switch
         {
             "Temperature" => Theme.Cyan,
@@ -263,16 +266,34 @@ public sealed class SensorRowVm : Observable
     public string Id { get; }
     public string Name { get; }
     public string Kind { get; }
+    /// <summary>The device it belongs to (shown in the Pinned section).</summary>
+    public string Group { get; }
     public Brush KindBrush { get; }
     public string Value { get => _value; private set => Set(ref _value, value); }
     public string Min { get => _min; private set => Set(ref _min, value); }
     public string Max { get => _max; private set => Set(ref _max, value); }
+    /// <summary>
+    /// Hasn't changed since LinkControl started (its min and max are the same): idle fan headers, unused
+    /// inputs, or readings the sensor library can't decode for this chip. Hidden unless "Show all" is on.
+    /// </summary>
+    public bool IsStatic { get; private set; }
+
+    public bool IsPinned
+    {
+        get => _pinned;
+        set { Set(ref _pinned, value); Raise(nameof(PinGlyph)); Raise(nameof(PinBrush)); Raise(nameof(PinTip)); }
+    }
+    public string PinGlyph => _pinned ? "\uE735" : "\uE734";
+    public Brush PinBrush => _pinned ? Theme.Amber : Theme.Muted;
+    public string PinTip => _pinned ? "Unpin" : "Pin to the top";
+    public Visibility Visibility { get => _visibility; set => Set(ref _visibility, value); }
 
     public void Update(double value, double? min, double? max)
     {
         Value = Format(Kind, value);
         Min = min is { } a ? Format(Kind, a) : "";
         Max = max is { } b ? Format(Kind, b) : "";
+        IsStatic = min is { } lo && max is { } hi && Math.Abs(hi - lo) < 1e-6;
     }
 
     public static string Format(string kind, double v) => kind switch
@@ -296,11 +317,30 @@ public sealed class SensorRowVm : Observable
     };
 }
 
-public sealed class SensorGroupVm(string title, string type)
+/// <summary>One device's sensors on the System screen; click the heading to open or close it.</summary>
+public sealed class SensorGroupVm(string title, string type, bool expanded) : Observable
 {
+    private bool _expanded = expanded;
+    private string _count = "", _headline = "";
+    private Visibility _visibility = Visibility.Visible, _rowsVisibility = Visibility.Visible;
+
     public string Title { get; } = title;
     public string Type { get; } = type;
     public System.Collections.ObjectModel.ObservableCollection<SensorRowVm> Rows { get; } = [];
+    public bool IsExpanded
+    {
+        get => _expanded;
+        set { Set(ref _expanded, value); Raise(nameof(Chevron)); }
+    }
+    public string Chevron => _expanded ? "\uE70D" : "\uE76C";
+    /// <summary>"12 sensors", or "4 of 12" while a filter hides some.</summary>
+    public string CountText { get => _count; set => Set(ref _count, value); }
+    public Visibility Visibility { get => _visibility; set => Set(ref _visibility, value); }
+    /// <summary>A memory stick (shown inside the Memory card rather than as a card of its own).</summary>
+    public bool IsModule => Type == "Memory";
+    /// <summary>A memory stick's temperature, shown on its line in the Memory card.</summary>
+    public string Headline { get => _headline; set => Set(ref _headline, value); }
+    public Visibility RowsVisibility { get => _rowsVisibility; set => Set(ref _rowsVisibility, value); }
 }
 
 public sealed record Target(string Label, string Kind, string? Serial = null, bool IsPump = false)

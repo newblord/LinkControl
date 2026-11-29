@@ -100,11 +100,12 @@ public sealed class LhmSensors : ISystemSensors
                     // Prefer the discrete GPU (the one reporting a core temperature and its own VRAM).
                     if (gpu is null || (gpu.VramTotalMb ?? 0) < (g.VramTotalMb ?? 0)) gpu = g;
                     break;
-                case HardwareType.Memory when mem is null:
-                    mem = new MemoryDetails(
-                        Find(all, SensorType.Data, "Memory Used"),
-                        Find(all, SensorType.Data, "Memory Available"),
-                        Find(all, SensorType.Load, "Memory"));
+                // Installed RAM only: "Virtual Memory" (RAM plus the page file) and the per-DIMM devices are also
+                // Memory hardware, and either can come first.
+                case HardwareType.Memory when mem is null && IsPhysicalMemory(hw.Name):
+                    var used = Find(all, SensorType.Data, "Memory Used");
+                    if (used is null) break;
+                    mem = new MemoryDetails(used, Find(all, SensorType.Data, "Memory Available"), Find(all, SensorType.Load, "Memory"));
                     break;
             }
         }
@@ -143,6 +144,10 @@ public sealed class LhmSensors : ISystemSensors
         Find(all, SensorType.Control, "GPU Fan", "GPU Fan 1"),
         Find(all, SensorType.SmallData, "GPU Memory Used", "D3D Dedicated Memory Used"),
         Find(all, SensorType.SmallData, "GPU Memory Total"));
+
+    /// <summary>The installed-RAM device ("Total Memory", or "Generic Memory" in older versions), not "Virtual Memory".</summary>
+    internal static bool IsPhysicalMemory(string hardwareName) =>
+        !hardwareName.Contains("Virtual", StringComparison.OrdinalIgnoreCase);
 
     private static double? Find(List<ISensor> all, SensorType type, params string[] names)
     {

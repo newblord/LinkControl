@@ -49,6 +49,13 @@ public partial class MainWindow : Window
         LightPreview.ItemsSource = lightView;
         LightAllRow.Content = _lightAll;
         LightColors.ItemsSource = _colors;
+        foreach (var (label, _) in SensorKindFilters)
+        {
+            var chip = new RadioButton { Style = (Style)FindResource("Chip"), GroupName = "SensorKind", Content = label, IsChecked = label == "All" };
+            chip.Checked += SensorFilter_Changed;
+            SensorKinds.Children.Add(chip);
+        }
+        PinnedList.ItemsSource = _pinnedRows;
         var coolView = new System.Windows.Data.ListCollectionView(_coolRows);
         coolView.GroupDescriptions.Add(new System.Windows.Data.PropertyGroupDescription(nameof(CoolRowVm.Section)));
         CoolList.ItemsSource = coolView;
@@ -230,7 +237,7 @@ public partial class MainWindow : Window
 
     private void RenderSystem(EngineSnapshot s)
     {
-        if (SensorGroups.ItemsSource is null) SensorGroups.ItemsSource = _sensorGroups;
+        if (SensorCardsLeft.ItemsSource is null) { SensorCardsLeft.ItemsSource = _cardsLeft; SensorCardsRight.ItemsSource = _cardsRight; MemoryModules.ItemsSource = _modules; }
         PawnIoBanner.Visibility = s.PawnIoInstalled || _app.IsDemo ? Visibility.Collapsed : Visibility.Visible;
 
         // CPU
@@ -278,35 +285,195 @@ public partial class MainWindow : Window
         }
         else { SysMem.Value = 0; SysMem.Text = "–"; SysMemText.Text = "–"; SysMemSub.Text = ""; }
 
-        // Driver
+        // Driver (shown in Settings)
         var ver = _app.IsDemo ? null : PawnIoDriver.InstalledVersion();
         StatusRing(SysDriver, s.PawnIoInstalled, s.PawnIoInstalled ? "OK" : "–", warnOnly: true);
         SysDriverText.Text = _app.IsDemo ? "Demo mode" : ver is not null ? $"Installed · {ver}" : "Not installed";
         SysDriverSub.Text = ver is not null ? "CPU and motherboard sensors enabled" : "CPU temperature, power and motherboard sensors are off";
+        SetDriverInstall.Visibility = ver is null && !_app.IsDemo ? Visibility.Visible : Visibility.Collapsed;
+
+        RenderSystemCharts();
 
         // Full sensor list: rebuild the structure only when the sensor set changes.
         var key = string.Join("|", s.Hardware.Select(h => h.Name + ":" + h.Sensors.Count));
         if (key != _hardwareKey)
         {
             _hardwareKey = key;
+            // Keep each device open or closed across rebuilds; CPU and GPU start open.
+            foreach (var old in _sensorGroups) _groupOpen[old.Title] = old.IsExpanded;
             _sensorGroups.Clear();
             _sensorRows.Clear();
-            foreach (var hw in s.Hardware)
+            var pinned = _app.Settings.PinnedSensors.ToHashSet();
+            _modules.Clear();
+            // "Total Memory" and "Virtual Memory" are what the Memory card's usage already shows; leave them out.
+            foreach (var hw in s.Hardware.Where(h => !(h.Type == "Memory" && IsMemorySummary(h.Name))))
             {
-                var g = new SensorGroupVm(hw.Name, hw.Type);
+                bool open = _groupOpen.TryGetValue(hw.Name, out var o) ? o : hw.Type.StartsWith("Cpu") || hw.Type.StartsWith("Gpu");
+                var g = new SensorGroupVm(hw.Name, hw.Type, open);
                 foreach (var r in hw.Sensors.OrderBy(r => Array.IndexOf(KindOrder, r.Kind) is var i && i >= 0 ? i : 99).ThenBy(r => NaturalKey(r.Name)))
                 {
-                    var row = new SensorRowVm(r.Id, r.Name, r.Kind);
+                    var row = new SensorRowVm(r.Id, r.Name, r.Kind, hw.Name) { IsPinned = pinned.Contains(r.Id) };
                     _sensorRows[r.Id] = row;
                     g.Rows.Add(row);
                 }
                 _sensorGroups.Add(g);
+                if (g.IsModule) _modules.Add(g);
             }
+            RebuildPinned();
         }
         foreach (var hw in s.Hardware)
             foreach (var r in hw.Sensors)
                 if (_sensorRows.TryGetValue(r.Id, out var row)) row.Update(r.Value, r.Min, r.Max);
-        SensorCountText.Text = $"{_sensorRows.Count} sensors on {_sensorGroups.Count} devices";
+        foreach (var stick in _modules) stick.Headline = stick.Rows.FirstOrDefault(r => r.Kind == "Temperature")?.Value ?? "";
+        ApplySensorFilter();
+    }
+
+    private readonly ObservableCollection<SensorGroupVm> _modules = [];
+
+    private static bool IsMemorySummary(string name) =>
+        name.Contains("Virtual Memory", StringComparison.OrdinalIgnoreCase)
+        || name.Contains("Total Memory", StringComparison.OrdinalIgnoreCase)
+        || name.Contains("Generic Memory", StringComparison.OrdinalIgnoreCase);
+
+    private readonly Dictionary<string, bool> _groupOpen = [];
+    private readonly ObservableCollection<SensorRowVm> _pinnedRows = [];
+
+    /// <summary>Type filter buttons and the sensor kinds each one shows.</summary>
+    private static readonly (string Label, string[] Kinds)[] SensorKindFilters =
+    [
+        ("All", []),
+        ("Temperature", ["Temperature"]),
+        ("Fan", ["Fan", "Control"]),
+        ("Power", ["Power", "Current", "Energy"]),
+        ("Voltage", ["Voltage"]),
+        ("Load", ["Load", "Level"]),
+        ("Clock", ["Clock", "Frequency"]),
+    ];
+
+    private string[] SelectedKinds =>
+        SensorKinds.Children.OfType<RadioButton>().FirstOrDefault(c => c.IsChecked == true)?.Content is string label
+            ? SensorKindFilters.First(f => f.Label == label).Kinds
+            : [];
+
+    /// <summary>
+    /// Shows the rows that match the search and type filter (and, unless "Show unchanging sensors" is on, that have
+    /// changed since start-up; pinned ones always show). Devices with no matching rows are hidden; while searching,
+    /// matching devices open so the results are visible.
+    /// </summary>
+    private void ApplySensorFilter()
+    {
+        if (!IsLoaded && _sensorGroups.Count == 0) return;
+        var words = SensorSearch.Text.Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        var kinds = SelectedKinds;
+        bool showAll = SensorShowAll.IsChecked == true;
+        bool filtering = words.Length > 0 || kinds.Length > 0;
+
+        bool Matches(SensorRowVm r) =>
+            (kinds.Length == 0 || kinds.Contains(r.Kind))
+            && words.All(w => r.Name.Contains(w, StringComparison.OrdinalIgnoreCase)
+                           || r.Group.Contains(w, StringComparison.OrdinalIgnoreCase)
+                           || r.Kind.Contains(w, StringComparison.OrdinalIgnoreCase));
+
+        int shown = 0, total = 0, hiddenStatic = 0;
+        foreach (var g in _sensorGroups)
+        {
+            int n = 0;
+            foreach (var r in g.Rows)
+            {
+                bool match = Matches(r);
+                // A memory stick's readings (temperature, SPD values) often sit still; show them all.
+                bool visible = match && (showAll || g.IsModule || !r.IsStatic || r.IsPinned);
+                if (match && !visible) hiddenStatic++;
+                r.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
+                if (visible) n++;
+            }
+            total += g.Rows.Count;
+            shown += n;
+            g.CountText = n == g.Rows.Count ? $"{n} sensors" : $"{n} of {g.Rows.Count}";
+            g.Visibility = n > 0 || (g.IsModule && !filtering) ? Visibility.Visible : Visibility.Collapsed;
+            g.RowsVisibility = g.IsExpanded || words.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        }
+        PinnedSection.Visibility = _pinnedRows.Count > 0 && !filtering ? Visibility.Visible : Visibility.Collapsed;
+        LayoutSensorCards();
+        SensorNoMatch.Visibility = shown == 0 && _sensorGroups.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        SensorCountText.Text = $"{shown} of {total} sensors on {_sensorGroups.Count(g => g.Visibility == Visibility.Visible)} devices"
+            + (hiddenStatic > 0 && !showAll ? $" · {hiddenStatic} unchanging hidden" : "");
+    }
+
+    private void SensorFilter_Changed(object sender, RoutedEventArgs e) => ApplySensorFilter();
+
+    private readonly ObservableCollection<SensorGroupVm> _cardsLeft = [], _cardsRight = [];
+    private string _cardLayoutKey = "";
+
+    /// <summary>
+    /// Device cards go in two columns, each card added to whichever column is shorter so far (by visible rows),
+    /// keeping the original order within a column. Only redone when what's visible or open changes.
+    /// </summary>
+    private void LayoutSensorCards()
+    {
+        static int Height(SensorGroupVm g) =>
+            g.Visibility != Visibility.Visible ? 0
+            : 3 + (g.RowsVisibility == Visibility.Visible ? 1 + g.Rows.Count(r => r.Visibility == Visibility.Visible) : 0);
+        var key = string.Join(",", _sensorGroups.Select(g => $"{g.Title}:{Height(g)}"));
+        if (key == _cardLayoutKey) return;
+        _cardLayoutKey = key;
+        _cardsLeft.Clear();
+        _cardsRight.Clear();
+        int left = 0, right = 0;
+        foreach (var g in _sensorGroups.Where(g => g.Visibility == Visibility.Visible && !g.IsModule))
+        {
+            if (left <= right) { _cardsLeft.Add(g); left += Height(g); }
+            else { _cardsRight.Add(g); right += Height(g); }
+        }
+    }
+
+    private void SensorGroup_Click(object sender, RoutedEventArgs e)
+    {
+        if (((FrameworkElement)sender).DataContext is not SensorGroupVm g) return;
+        g.IsExpanded = !g.IsExpanded;
+        _groupOpen[g.Title] = g.IsExpanded;
+        ApplySensorFilter();
+    }
+
+    private void SensorExpandAll_Click(object sender, RoutedEventArgs e) => SetAllGroups(true);
+    private void SensorCollapseAll_Click(object sender, RoutedEventArgs e) => SetAllGroups(false);
+
+    private void SetAllGroups(bool open)
+    {
+        foreach (var g in _sensorGroups) { g.IsExpanded = open; _groupOpen[g.Title] = open; }
+        ApplySensorFilter();
+    }
+
+    private void PinSensor_Click(object sender, RoutedEventArgs e)
+    {
+        if (((FrameworkElement)sender).DataContext is not SensorRowVm row) return;
+        row.IsPinned = !row.IsPinned;
+        var list = _app.Settings.PinnedSensors;
+        list.Remove(row.Id);
+        if (row.IsPinned) list.Add(row.Id);
+        _app.SaveSettings();
+        RebuildPinned();
+        ApplySensorFilter();
+    }
+
+    /// <summary>Pinned rows in the order they were pinned (ids of sensors that aren't present are kept for later).</summary>
+    private void RebuildPinned()
+    {
+        _pinnedRows.Clear();
+        foreach (var id in _app.Settings.PinnedSensors)
+            if (_sensorRows.TryGetValue(id, out var row)) _pinnedRows.Add(row);
+    }
+
+    private TimeSpan SysWindow => SysWin60.IsChecked == true ? TimeSpan.FromMinutes(60)
+        : SysWin30.IsChecked == true ? TimeSpan.FromMinutes(30) : TimeSpan.FromMinutes(10);
+
+    private void SysWindow_Checked(object sender, RoutedEventArgs e) { if (IsLoaded) RenderSystemCharts(); }
+
+    private void RenderSystemCharts()
+    {
+        var now = DateTime.Now;
+        SysCpuChart.SetData(_app.CpuHistory.Points(SysWindow, now), SysWindow, now);
+        SysGpuChart.SetData(_app.GpuHistory.Points(SysWindow, now), SysWindow, now);
     }
 
     /// <summary>Sort key that orders "Core #2" before "Core #10" (numbers padded to 6 digits).</summary>
