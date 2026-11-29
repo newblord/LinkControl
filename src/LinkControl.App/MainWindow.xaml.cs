@@ -681,6 +681,21 @@ public partial class MainWindow : Window
         CheckUpdateBtn.IsEnabled = _app.Update is not (UpdateState.Checking or UpdateState.Downloading or UpdateState.Installing);
     }
 
+    /// <summary>The log card on Settings is closed until opened.</summary>
+    private void ToggleLog_Click(object sender, RoutedEventArgs e)
+    {
+        bool open = LogBox.Visibility != Visibility.Visible;
+        LogBox.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
+        LogChevron.Text = open ? "\uE70D" : "\uE76C";
+        if (open) LogBox.ScrollToEnd();
+    }
+
+    private void CopyLog_Click(object sender, RoutedEventArgs e)
+    {
+        try { Clipboard.SetText(LogBox.Text); }
+        catch (Exception ex) { Core.Diagnostics.AppLog.Error("Could not copy the log", ex); }
+    }
+
     private void OpenLogs_Click(object sender, RoutedEventArgs e)
     {
         System.IO.Directory.CreateDirectory(Core.Diagnostics.AppLog.Directory);
@@ -743,11 +758,6 @@ public partial class MainWindow : Window
         LcdStatus.Text = screens.Count > 0 ? $"{string.Join(", ", screens)} connected" : "No LCD screen connected. Preview of what it would show:";
         int errors = Core.Diagnostics.AppLog.ErrorCount;
         SetErrorsText.Text = errors == 0 ? "No errors this session." : $"{errors} error{(errors == 1 ? "" : "s")} this session; details are in the log.";
-        StatusRing(GHub, s.AnyCoolingConnected, s.AnyCoolingConnected ? "OK" : "–");
-        StatusRing(GPsuStat, s.Psu is not null, s.Psu is not null ? "OK" : "–");
-        StatusRing(GCpuSensor, s.CpuTemp is not null, s.CpuTemp is { } c ? $"{c:0}°" : "–", warnOnly: true);
-        GCritical.Value = _app.Settings.CriticalCoolantC;
-        GCritical.Text = $"{_app.Settings.CriticalCoolantC:0}°";
         SetDevicesText.Text = (s.HubConnected ? $"{s.HubName}, firmware {s.HubFirmware}\n" : "LINK hub: not connected\n")
                               + string.Concat(s.Controllers.Select(c => $"{c.Name}, firmware {c.Firmware} ({c.Channels} channel{(c.Channels == 1 ? "" : "s")}{(c.Probes > 0 ? $", {c.Probes} temp probe{(c.Probes == 1 ? "" : "s")}" : "")})\n"))
                               + (s.PsuName ?? "PSU: not connected")
@@ -1516,8 +1526,6 @@ public partial class MainWindow : Window
         if (_loading) return;
         _app.Settings.CriticalCoolantC = SetCritical.Value;
         SetCriticalLabel.Text = $"Critical coolant temperature: {SetCritical.Value:0} °C";
-        GCritical.Value = SetCritical.Value;
-        GCritical.Text = $"{SetCritical.Value:0}°";
         _app.SaveSettings();
     }
 

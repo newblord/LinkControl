@@ -962,136 +962,190 @@
 
             <!-- ===================== SETTINGS -->
             <TabItem Header="Settings" Tag="&#xE713;">
-                <Grid>
-                    <Grid.RowDefinitions>
-                        <RowDefinition Height="Auto"/>
-                        <RowDefinition Height="Auto"/>
-                        <RowDefinition Height="*"/>
-                    </Grid.RowDefinitions>
-                    <TextBlock Text="Settings" Style="{StaticResource H1}"/>
-                    <UniformGrid Grid.Row="1" Columns="4">
+                <ScrollViewer VerticalScrollBarVisibility="Auto" Focusable="False" FocusVisualStyle="{x:Null}">
+                    <StackPanel Margin="0,0,10,0">
+                        <StackPanel.Resources>
+                            <Style x:Key="CardTitle" TargetType="TextBlock">
+                                <Setter Property="FontSize" Value="16"/>
+                                <Setter Property="FontWeight" Value="SemiBold"/>
+                                <Setter Property="Foreground" Value="{StaticResource Text}"/>
+                                <Setter Property="Margin" Value="0,0,0,6"/>
+                            </Style>
+                            <Style x:Key="Note" TargetType="TextBlock" BasedOn="{StaticResource Label}">
+                                <Setter Property="TextWrapping" Value="Wrap"/>
+                                <Setter Property="Margin" Value="0,6,0,0"/>
+                            </Style>
+                        </StackPanel.Resources>
+                        <TextBlock Text="Settings" Style="{StaticResource H1}"/>
+
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+
+                            <StackPanel>
+                                <!-- General -->
+                                <Border Style="{StaticResource Card}">
+                                    <StackPanel>
+                                        <TextBlock Text="General" Style="{StaticResource CardTitle}"/>
+                                        <CheckBox x:Name="SetStartup" Style="{StaticResource Toggle}" Content="Start with Windows" ToolTip="Registers an elevated logon task in Task Scheduler" Click="SetStartup_Click"/>
+                                        <CheckBox x:Name="SetMinimized" Style="{StaticResource Toggle}" Content="Start minimized to tray" Click="SetGeneric_Click"/>
+                                        <CheckBox x:Name="SetDemo" Style="{StaticResource Toggle}" Content="Demo mode (restart required)" Click="SetGeneric_Click"/>
+                                    </StackPanel>
+                                </Border>
+
+                                <!-- Devices -->
+                                <Border Style="{StaticResource Card}">
+                                    <StackPanel>
+                                        <TextBlock Text="Devices" Style="{StaticResource CardTitle}"/>
+                                        <TextBlock x:Name="SetDevicesText" TextWrapping="Wrap"/>
+                                        <TextBlock Style="{StaticResource Note}"
+                                                   Text="LinkControl and iCUE can't drive the same hardware at once. Quit iCUE and set CorsairService and CorsairDeviceControlService to Manual before using LinkControl."/>
+                                        <TextBlock Text="Sensor driver (PawnIO)" Style="{StaticResource FieldLabel}"/>
+                                        <DockPanel>
+                                            <c:RingGauge x:Name="SysDriver" Width="56" Height="56" Thickness="6" TextSize="12" DockPanel.Dock="Left"/>
+                                            <StackPanel VerticalAlignment="Center" Margin="12,0,0,0">
+                                                <TextBlock x:Name="SysDriverText" FontWeight="SemiBold"/>
+                                                <TextBlock x:Name="SysDriverSub" Style="{StaticResource Label}" TextWrapping="Wrap"/>
+                                                <Button x:Name="SetDriverInstall" Style="{StaticResource ChipButton}" Content="Install CPU sensor driver" Click="InstallPawnIo_Click"
+                                                        HorizontalAlignment="Left" Margin="0,6,0,0" Visibility="Collapsed"/>
+                                            </StackPanel>
+                                        </DockPanel>
+                                        <TextBlock Text="Device firmware" Style="{StaticResource FieldLabel}"/>
+                                        <TextBlock Style="{StaticResource Label}" TextWrapping="Wrap"
+                                                   Text="LinkControl shows each device's firmware version but doesn't update firmware: a failed update can leave a device unusable. To update, exit LinkControl, start iCUE and let it update your devices, then quit iCUE and set its services back to Manual."/>
+                                    </StackPanel>
+                                </Border>
+
+                                <!-- Lighting hardware -->
+                                <Border Style="{StaticResource Card}">
+                                    <StackPanel>
+                                        <TextBlock Text="Lighting hardware" Style="{StaticResource CardTitle}"/>
+                                        <CheckBox x:Name="SetRgbMemory" Style="{StaticResource Toggle}" Content="RGB memory lighting" Click="SetGeneric_Click"
+                                                  ToolTip="Drive Corsair RGB memory (Vengeance RGB, Dominator Platinum / Titanium). Needs the PawnIO driver. Off: the modules keep their own lighting."/>
+                                        <CheckBox x:Name="SetCoreLighting" Style="{StaticResource Toggle}" Content="Commander CORE lighting (experimental)" Click="SetGeneric_Click"
+                                                  ToolTip="Let LinkControl drive the RGB of a Commander CORE / CORE XT / ST. This keeps the controller in software mode. Off: it keeps the lighting saved in it."/>
+                                        <StackPanel x:Name="AdapterPanel" Visibility="Collapsed">
+                                            <TextBlock Text="iCUE LINK Adapter" Style="{StaticResource FieldLabel}"/>
+                                            <TextBlock Style="{StaticResource Label}" TextWrapping="Wrap" Margin="0,0,0,6"
+                                                       Text="The adapter can't detect what's plugged into it. Pick it here; its LEDs then show up on the Lighting screen."/>
+                                            <StackPanel x:Name="AdapterList"/>
+                                        </StackPanel>
+                                    </StackPanel>
+                                </Border>
+                            </StackPanel>
+
+                            <StackPanel Grid.Column="1">
+                                <!-- Safety -->
+                                <Border Style="{StaticResource Card}">
+                                    <StackPanel>
+                                        <TextBlock Text="Safety" Style="{StaticResource CardTitle}"/>
+                                        <TextBlock x:Name="SetCriticalLabel" Text="Critical coolant temperature" Style="{StaticResource FieldLabel}" Margin="0,4,0,6"/>
+                                        <Slider x:Name="SetCritical" Minimum="45" Maximum="65" TickFrequency="1" IsSnapToTickEnabled="True" ValueChanged="SetCritical_ValueChanged" MaxWidth="460" HorizontalAlignment="Left" MinWidth="300"/>
+                                        <TextBlock Style="{StaticResource Note}"
+                                                   Text="Above this coolant temperature every fan and pump runs at 100%, whatever the profile says."/>
+                                    </StackPanel>
+                                </Border>
+
+                                <!-- Energy -->
+                                <Border Style="{StaticResource Card}">
+                                    <StackPanel>
+                                        <TextBlock Text="Energy" Style="{StaticResource CardTitle}"/>
+                                        <TextBlock Text="Electricity price" Style="{StaticResource FieldLabel}" Margin="0,4,0,6"/>
+                                        <StackPanel Orientation="Horizontal">
+                                            <TextBox x:Name="SetCurrency" Width="44" MaxLength="4" ToolTip="Currency symbol, e.g. $, €, £"
+                                                     LostFocus="SetEnergyPrice_Commit" KeyDown="SetEnergyPrice_KeyDown"/>
+                                            <TextBox x:Name="SetPrice" Width="90" Margin="6,0,0,0" ToolTip="Price per kWh from your electricity bill. 0 hides the cost."
+                                                     LostFocus="SetEnergyPrice_Commit" KeyDown="SetEnergyPrice_KeyDown"/>
+                                            <TextBlock Text="per kWh" Style="{StaticResource Label}" VerticalAlignment="Center" Margin="8,0,0,0"/>
+                                        </StackPanel>
+                                        <TextBlock Style="{StaticResource Note}" Text="Used for the cost estimate on the Power screen. Leave at 0 to show energy only."/>
+                                    </StackPanel>
+                                </Border>
+
+                                <!-- LCD screen -->
+                                <Border Style="{StaticResource Card}">
+                                    <StackPanel>
+                                        <TextBlock Text="LCD screen" Style="{StaticResource CardTitle}"/>
+                                        <Grid Margin="0,6,0,0">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="Auto"/>
+                                                <ColumnDefinition Width="*"/>
+                                            </Grid.ColumnDefinitions>
+                                            <Ellipse Width="112" Height="112" VerticalAlignment="Top" Stroke="{StaticResource PanelBorder}" StrokeThickness="2">
+                                                <Ellipse.Fill><ImageBrush x:Name="LcdPreview" Stretch="UniformToFill"/></Ellipse.Fill>
+                                            </Ellipse>
+                                            <StackPanel Grid.Column="1" Margin="14,0,0,0" MaxWidth="360" HorizontalAlignment="Left" MinWidth="260">
+                                                <TextBlock x:Name="LcdStatus" Style="{StaticResource Label}" TextWrapping="Wrap" Margin="0,0,0,6"/>
+                                                <ComboBox x:Name="LcdModeBox" SelectionChanged="Lcd_Changed"/>
+                                                <ComboBox x:Name="LcdRotationBox" Margin="0,6,0,0" SelectionChanged="Lcd_Changed"/>
+                                                <TextBlock x:Name="LcdBrightnessLabel" Style="{StaticResource Label}" Margin="0,8,0,0"/>
+                                                <Slider x:Name="LcdBrightness" Minimum="0" Maximum="100" TickFrequency="5" IsSnapToTickEnabled="True" ValueChanged="LcdBrightness_Changed"/>
+                                            </StackPanel>
+                                        </Grid>
+                                    </StackPanel>
+                                </Border>
+
+                                <!-- Updates -->
+                                <Border Style="{StaticResource Card}">
+                                    <StackPanel>
+                                        <TextBlock Text="Updates" Style="{StaticResource CardTitle}"/>
+                                        <TextBlock x:Name="UpdateText" Style="{StaticResource Label}" TextWrapping="Wrap" Margin="0,0,0,8"/>
+                                        <WrapPanel Margin="0,0,0,4">
+                                            <Button x:Name="InstallUpdateBtn" Style="{StaticResource ChipButton}" Content="Install update" Click="InstallUpdate_Click" Margin="0,0,8,6" Visibility="Collapsed"/>
+                                            <Button x:Name="CheckUpdateBtn" Style="{StaticResource ChipButton}" Content="Check now" Click="CheckUpdate_Click" Margin="0,0,8,6"/>
+                                            <Button Style="{StaticResource ChipButton}" Content="What's new" Click="ReleaseNotes_Click" Margin="0,0,0,6"/>
+                                        </WrapPanel>
+                                        <CheckBox x:Name="SetCheckUpdates" Style="{StaticResource Toggle}" Content="Check for updates" Click="SetGeneric_Click"
+                                                  ToolTip="Looks for a newer release on GitHub at start-up and every 12 hours, and shows a notification."/>
+                                        <CheckBox x:Name="SetAutoUpdate" Style="{StaticResource Toggle}" Content="Install updates automatically" Click="SetGeneric_Click"
+                                                  ToolTip="Downloads, verifies (SHA-256) and installs new releases without asking. LinkControl restarts; the hardware runs on its own control for a few seconds."/>
+                                    </StackPanel>
+                                </Border>
+
+                                <!-- Help -->
+                                <Border Style="{StaticResource Card}">
+                                    <StackPanel>
+                                        <TextBlock Text="Help" Style="{StaticResource CardTitle}"/>
+                                        <TextBlock x:Name="SetErrorsText" Style="{StaticResource Label}" TextWrapping="Wrap" Margin="0,0,0,8"/>
+                                        <WrapPanel>
+                                            <Button Style="{StaticResource ChipButton}" Content="Report a problem on GitHub" Click="ReportProblem_Click" Margin="0,0,8,6"
+                                                    ToolTip="Opens a pre-filled issue in your browser with the version, hardware and recent log. Your user and computer names are removed; you review it before submitting."/>
+                                            <Button Style="{StaticResource ChipButton}" Content="Exit and return control to hardware" Click="Exit_Click" Margin="0,0,0,6"/>
+                                        </WrapPanel>
+                                    </StackPanel>
+                                </Border>
+                            </StackPanel>
+                        </Grid>
+
+                        <!-- Log: closed until asked for. -->
                         <Border Style="{StaticResource Card}">
                             <StackPanel>
-                                <c:RingGauge x:Name="GHub" Width="96" Height="96" Thickness="9" TextSize="16"/>
-                                <TextBlock Text="Cooling hardware" Style="{StaticResource GaugeLabel}"/>
-                            </StackPanel>
-                        </Border>
-                        <Border Style="{StaticResource Card}">
-                            <StackPanel>
-                                <c:RingGauge x:Name="GPsuStat" Width="96" Height="96" Thickness="9" TextSize="16"/>
-                                <TextBlock Text="Power supply" Style="{StaticResource GaugeLabel}"/>
-                            </StackPanel>
-                        </Border>
-                        <Border Style="{StaticResource Card}">
-                            <StackPanel>
-                                <c:RingGauge x:Name="GCpuSensor" Width="96" Height="96" Thickness="9" TextSize="16"/>
-                                <TextBlock Text="CPU sensor" Style="{StaticResource GaugeLabel}"/>
-                            </StackPanel>
-                        </Border>
-                        <Border Style="{StaticResource Card}">
-                            <StackPanel>
-                                <c:RingGauge x:Name="GCritical" Width="96" Height="96" Thickness="9" TextSize="16" Maximum="70" Fill="{StaticResource Warn}"/>
-                                <TextBlock Text="Critical coolant" Style="{StaticResource GaugeLabel}"/>
-                            </StackPanel>
-                        </Border>
-                    </UniformGrid>
-                    <Grid Grid.Row="2">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="380"/>
-                            <ColumnDefinition Width="*"/>
-                        </Grid.ColumnDefinitions>
-                        <ScrollViewer VerticalScrollBarVisibility="Auto">
-                        <Border Style="{StaticResource Card}" VerticalAlignment="Top">
-                            <StackPanel>
-                                <CheckBox x:Name="SetStartup" Style="{StaticResource Toggle}" Content="Start with Windows" ToolTip="Registers an elevated logon task in Task Scheduler" Click="SetStartup_Click"/>
-                                <CheckBox x:Name="SetMinimized" Style="{StaticResource Toggle}" Content="Start minimized to tray" Click="SetGeneric_Click"/>
-                                <CheckBox x:Name="SetDemo" Style="{StaticResource Toggle}" Content="Demo mode (restart required)" Click="SetGeneric_Click"/>
-                                <CheckBox x:Name="SetRgbMemory" Style="{StaticResource Toggle}" Content="RGB memory lighting" Click="SetGeneric_Click"
-                                          ToolTip="Drive Corsair RGB memory (Vengeance RGB, Dominator Platinum / Titanium). Needs the PawnIO driver. Off: the modules keep their own lighting."/>
-                                <CheckBox x:Name="SetCoreLighting" Style="{StaticResource Toggle}" Content="Commander CORE lighting (experimental)" Click="SetGeneric_Click"
-                                          ToolTip="Let LinkControl drive the RGB of a Commander CORE / CORE XT / ST. This keeps the controller in software mode. Off: it keeps the lighting saved in it."/>
-                                <TextBlock x:Name="SetCriticalLabel" Text="Critical coolant temperature" Style="{StaticResource FieldLabel}"/>
-                                <Slider x:Name="SetCritical" Minimum="45" Maximum="65" TickFrequency="1" IsSnapToTickEnabled="True" ValueChanged="SetCritical_ValueChanged"/>
-                                <TextBlock Text="Electricity price" Style="{StaticResource FieldLabel}"/>
-                                <StackPanel Orientation="Horizontal">
-                                    <TextBox x:Name="SetCurrency" Width="44" MaxLength="4" ToolTip="Currency symbol, e.g. $, €, £"
-                                             LostFocus="SetEnergyPrice_Commit" KeyDown="SetEnergyPrice_KeyDown"/>
-                                    <TextBox x:Name="SetPrice" Width="90" Margin="6,0,0,0" ToolTip="Price per kWh from your electricity bill. 0 hides the cost."
-                                             LostFocus="SetEnergyPrice_Commit" KeyDown="SetEnergyPrice_KeyDown"/>
-                                    <TextBlock Text="per kWh" Style="{StaticResource Label}" VerticalAlignment="Center" Margin="8,0,0,0"/>
-                                </StackPanel>
-                                <TextBlock Foreground="{StaticResource Muted}" TextWrapping="Wrap" Margin="0,4,0,0" FontSize="12"
-                                           Text="Used for the cost estimate on the Power screen. Leave at 0 to show energy only."/>
-                                <TextBlock Text="Devices" Style="{StaticResource FieldLabel}"/>
-                                <TextBlock x:Name="SetDevicesText" TextWrapping="Wrap"/>
-                                <TextBlock Foreground="{StaticResource Muted}" TextWrapping="Wrap" Margin="0,12,0,0" FontSize="12"
-                                           Text="LinkControl and iCUE can't drive the same hardware at once. Quit iCUE and set CorsairService and CorsairDeviceControlService to Manual before using LinkControl."/>
-                                <TextBlock Text="Sensor driver (PawnIO)" Style="{StaticResource FieldLabel}"/>
                                 <DockPanel>
-                                    <c:RingGauge x:Name="SysDriver" Width="56" Height="56" Thickness="6" TextSize="12" DockPanel.Dock="Left"/>
-                                    <StackPanel VerticalAlignment="Center" Margin="12,0,0,0">
-                                        <TextBlock x:Name="SysDriverText" FontWeight="SemiBold"/>
-                                        <TextBlock x:Name="SysDriverSub" Style="{StaticResource Label}" TextWrapping="Wrap"/>
-                                        <Button x:Name="SetDriverInstall" Style="{StaticResource ChipButton}" Content="Install CPU sensor driver" Click="InstallPawnIo_Click"
-                                                HorizontalAlignment="Left" Margin="0,6,0,0" Visibility="Collapsed"/>
+                                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                                        <Button Style="{StaticResource ChipButton}" Content="Copy" Click="CopyLog_Click" Margin="0,0,8,0" ToolTip="Copy the log shown here"/>
+                                        <Button Style="{StaticResource ChipButton}" Content="Open log folder" Click="OpenLogs_Click" Margin="0"/>
                                     </StackPanel>
+                                    <Button Click="ToggleLog_Click" Cursor="Hand" FocusVisualStyle="{x:Null}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
+                                        <Button.Template>
+                                            <ControlTemplate TargetType="Button">
+                                                <Border Background="Transparent"><ContentPresenter HorizontalAlignment="Stretch" VerticalAlignment="Center"/></Border>
+                                            </ControlTemplate>
+                                        </Button.Template>
+                                        <StackPanel Orientation="Horizontal">
+                                            <TextBlock x:Name="LogChevron" Text="&#xE76C;" FontFamily="{StaticResource Icons}" FontSize="12" Foreground="{StaticResource Muted}"
+                                                       VerticalAlignment="Center" Width="20"/>
+                                            <TextBlock Text="Log" Style="{StaticResource CardTitle}" Margin="0"/>
+                                        </StackPanel>
+                                    </Button>
                                 </DockPanel>
-                                <TextBlock Text="LCD screen" Style="{StaticResource FieldLabel}"/>
-                                <Grid Margin="0,0,0,8">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="Auto"/>
-                                        <ColumnDefinition Width="*"/>
-                                    </Grid.ColumnDefinitions>
-                                    <Ellipse Width="112" Height="112" VerticalAlignment="Top" Stroke="{StaticResource PanelBorder}" StrokeThickness="2">
-                                        <Ellipse.Fill><ImageBrush x:Name="LcdPreview" Stretch="UniformToFill"/></Ellipse.Fill>
-                                    </Ellipse>
-                                    <StackPanel Grid.Column="1" Margin="14,0,0,0">
-                                        <TextBlock x:Name="LcdStatus" Style="{StaticResource Label}" TextWrapping="Wrap" Margin="0,0,0,6"/>
-                                        <ComboBox x:Name="LcdModeBox" SelectionChanged="Lcd_Changed"/>
-                                        <ComboBox x:Name="LcdRotationBox" Margin="0,6,0,0" SelectionChanged="Lcd_Changed"/>
-                                        <TextBlock x:Name="LcdBrightnessLabel" Style="{StaticResource Label}" Margin="0,8,0,0"/>
-                                        <Slider x:Name="LcdBrightness" Minimum="0" Maximum="100" TickFrequency="5" IsSnapToTickEnabled="True" ValueChanged="LcdBrightness_Changed"/>
-                                    </StackPanel>
-                                </Grid>
-                                <StackPanel x:Name="AdapterPanel" Visibility="Collapsed">
-                                    <TextBlock Text="iCUE LINK Adapter" Style="{StaticResource FieldLabel}"/>
-                                    <TextBlock Style="{StaticResource Label}" TextWrapping="Wrap" Margin="0,0,0,6"
-                                               Text="The adapter can't detect what's plugged into it. Pick it here; its LEDs then show up on the Lighting screen."/>
-                                    <StackPanel x:Name="AdapterList"/>
-                                </StackPanel>
-                                <TextBlock Text="Updates" Style="{StaticResource FieldLabel}"/>
-                                <TextBlock x:Name="UpdateText" Style="{StaticResource Label}" TextWrapping="Wrap" Margin="0,0,0,6"/>
-                                <WrapPanel Margin="0,0,0,4">
-                                    <Button x:Name="InstallUpdateBtn" Style="{StaticResource ChipButton}" Content="Install update" Click="InstallUpdate_Click" Margin="0,0,8,6" Visibility="Collapsed"/>
-                                    <Button x:Name="CheckUpdateBtn" Style="{StaticResource ChipButton}" Content="Check now" Click="CheckUpdate_Click" Margin="0,0,8,6"/>
-                                    <Button Style="{StaticResource ChipButton}" Content="What's new" Click="ReleaseNotes_Click" Margin="0,0,0,6"/>
-                                </WrapPanel>
-                                <CheckBox x:Name="SetCheckUpdates" Style="{StaticResource Toggle}" Content="Check for updates" Click="SetGeneric_Click"
-                                          ToolTip="Looks for a newer release on GitHub at start-up and every 12 hours, and shows a notification."/>
-                                <CheckBox x:Name="SetAutoUpdate" Style="{StaticResource Toggle}" Content="Install updates automatically" Click="SetGeneric_Click"
-                                          ToolTip="Downloads, verifies (SHA-256) and installs new releases without asking. LinkControl restarts; the hardware runs on its own control for a few seconds."/>
-                                <TextBlock Text="Device firmware" Style="{StaticResource FieldLabel}"/>
-                                <TextBlock Style="{StaticResource Label}" TextWrapping="Wrap" Margin="0,0,0,6"
-                                           Text="LinkControl shows each device's firmware version but doesn't update firmware: a failed update can leave a device unusable. To update, exit LinkControl, start iCUE and let it update your devices, then quit iCUE and set its services back to Manual."/>
-                                <TextBlock x:Name="SetErrorsText" Style="{StaticResource Label}" TextWrapping="Wrap" Margin="0,0,0,6"/>
-                                <WrapPanel Margin="0,0,0,10">
-                                    <Button Style="{StaticResource ChipButton}" Content="Report a problem on GitHub" Click="ReportProblem_Click" Margin="0,0,8,6"
-                                            ToolTip="Opens a pre-filled issue in your browser with the version, hardware and recent log. Your user and computer names are removed; you review it before submitting."/>
-                                    <Button Style="{StaticResource ChipButton}" Content="Open log folder" Click="OpenLogs_Click" Margin="0,0,0,6"/>
-                                </WrapPanel>
-                                <Button Style="{StaticResource ChipButton}" Content="Exit and return control to hardware" HorizontalAlignment="Left" Margin="0,14,0,0" Click="Exit_Click"/>
+                                <TextBox x:Name="LogBox" Visibility="Collapsed" Height="320" Margin="0,12,0,0" IsReadOnly="True" FontFamily="Consolas" FontSize="12" TextWrapping="NoWrap"
+                                         VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto" Background="Transparent" BorderThickness="0" Foreground="{StaticResource Muted}"/>
                             </StackPanel>
                         </Border>
-                        </ScrollViewer>
-                        <Border Grid.Column="1" Style="{StaticResource Card}">
-                            <DockPanel>
-                                <TextBlock DockPanel.Dock="Top" Text="Log" Style="{StaticResource Label}" Margin="0,0,0,8"/>
-                                <TextBox x:Name="LogBox" IsReadOnly="True" FontFamily="Consolas" FontSize="12" TextWrapping="NoWrap"
-                                         VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto" Background="Transparent" BorderThickness="0" Foreground="{StaticResource Muted}"/>
-                            </DockPanel>
-                        </Border>
-                    </Grid>
-                </Grid>
+                    </StackPanel>
+                </ScrollViewer>
             </TabItem>
         </TabControl>
     </Grid>
