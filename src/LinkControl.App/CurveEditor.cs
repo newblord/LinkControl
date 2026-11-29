@@ -27,6 +27,9 @@ public sealed class CurveEditor : FrameworkElement
     public double MaxTemp { get; set; } = 70;
     public int MinDuty { get; set; }
     public double? CurrentTemp { get; private set; }
+    /// <summary>What the device (or the group, on average) is actually running at; drawn as a ring when it differs from the curve.</summary>
+    public int? RunningDuty { get; private set; }
+    public string SourceLabel { get; private set; } = "";
 
     public event Action? Changed;
 
@@ -36,9 +39,12 @@ public sealed class CurveEditor : FrameworkElement
         set { _settings = value; InvalidateVisual(); }
     }
 
-    public void SetLive(double? temp)
+    public void SetLive(double? temp, int? running = null, string? source = null)
     {
+        if (CurrentTemp == temp && RunningDuty == running && SourceLabel == (source ?? "")) return;
         CurrentTemp = temp;
+        RunningDuty = running;
+        SourceLabel = source ?? "";
         InvalidateVisual();
     }
 
@@ -107,13 +113,36 @@ public sealed class CurveEditor : FrameworkElement
             if (p == _drag) Label(dc, $"{p.Temp:0}°C → {p.Duty}%", new Point(s.X + 10, s.Y - 20), dpi, Brushes.White);
         }
 
-        if (CurrentTemp is { } ct && ct >= MinTemp && ct <= MaxTemp)
+        if (CurrentTemp is { } ct)
         {
+            // Off the chart: pin the marker to the nearest edge so it stays visible.
+            double x = Math.Clamp(ct, MinTemp, MaxTemp);
             int duty = _settings.Evaluate(ct);
-            var s = ToScreen(ct, duty);
-            dc.DrawLine(new Pen(Live, 1) { DashStyle = DashStyles.Dash }, new Point(s.X, plot.Top), new Point(s.X, plot.Bottom));
-            dc.DrawEllipse(Live, null, s, 4, 4);
-            Label(dc, $"now {ct:0.0}°C · {duty}%", new Point(Math.Min(s.X + 6, plot.Right - 110), plot.Top + 2), dpi, Live);
+            var s = ToScreen(x, duty);
+            var dash = new Pen(Live, 1) { DashStyle = DashStyles.Dash };
+            dc.DrawLine(dash, new Point(s.X, plot.Top), new Point(s.X, plot.Bottom));
+            // And across to the duty axis, so the speed can be read off it.
+            dc.DrawLine(dash, new Point(plot.Left, s.Y), new Point(s.X, s.Y));
+            dc.DrawEllipse(Live, new Pen(Brushes.White, 1.5), s, 5.5, 5.5);
+
+            string name = SourceLabel.Length > 0 ? SourceLabel + " " : "";
+            string text = $"now {name}{ct:0.0}°C → {duty}%";
+            bool ring = RunningDuty is { } r0 && Math.Abs(r0 - duty) >= 2;
+            if (ring) text += $" (running {RunningDuty}%)";
+            var ft = new FormattedText(text, CultureInfo.CurrentUICulture, FlowDirection.LeftToRight, Face, 12, Live, dpi);
+            ft.SetFontWeight(FontWeights.SemiBold);
+            double lx = s.X + 8 + ft.Width > plot.Right ? s.X - 8 - ft.Width : s.X + 8;
+            dc.DrawRoundedRectangle(new SolidColorBrush(Color.FromArgb(0xD8, 0x0D, 0x11, 0x15)), null,
+                new Rect(lx - 4, plot.Top + 2, ft.Width + 8, ft.Height + 4), 4, 4);
+            dc.DrawText(ft, new Point(lx, plot.Top + 4));
+
+            // Actual speed, when it isn't what the curve asks for (minimum speeds, ramping, safety overrides).
+            if (ring && RunningDuty is { } run)
+            {
+                var a = ToScreen(x, run);
+                dc.DrawEllipse(null, new Pen(Live, 2), a, 7, 7);
+                Label(dc, "running", new Point(a.X + 10, a.Y - 8), dpi, Live);
+            }
         }
     }
 

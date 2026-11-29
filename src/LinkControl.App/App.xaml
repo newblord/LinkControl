@@ -158,6 +158,9 @@
                             <Trigger Property="IsPressed" Value="True">
                                 <Setter TargetName="B" Property="Background" Value="{StaticResource Accent}"/>
                             </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter Property="Opacity" Value="0.45"/>
+                            </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
                 </Setter.Value>
@@ -185,6 +188,33 @@
                                 <Setter Property="Opacity" Value="1"/>
                                 <Setter Property="Foreground" Value="{StaticResource Text}"/>
                             </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- A selectable row in a list (Cooling screen): highlighted while hovered, outlined while its item's IsSelected is true -->
+
+        <Style x:Key="RowButton" TargetType="Button">
+            <Setter Property="Foreground" Value="{StaticResource Text}"/>
+            <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="B" CornerRadius="8" Background="Transparent" BorderThickness="1" BorderBrush="Transparent" Padding="10,7" Margin="0,1">
+                            <ContentPresenter HorizontalAlignment="Stretch" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="B" Property="Background" Value="#1C2833"/>
+                            </Trigger>
+                            <DataTrigger Binding="{Binding IsSelected}" Value="True">
+                                <Setter TargetName="B" Property="Background" Value="#16303F"/>
+                                <Setter TargetName="B" Property="BorderBrush" Value="{StaticResource Accent}"/>
+                            </DataTrigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
                 </Setter.Value>

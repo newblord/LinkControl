@@ -200,16 +200,18 @@
             <TabItem Header="Cooling" Tag="&#xE9CA;">
                 <Grid>
                     <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="350"/>
+                        <ColumnDefinition Width="370"/>
                         <ColumnDefinition Width="*"/>
                     </Grid.ColumnDefinitions>
-                    <ScrollViewer VerticalScrollBarVisibility="Auto">
+                    <!-- Left: every fan and pump, grouped like Home. The "All fans" / "All pumps" rows hold the shared
+                         settings; a device either follows them or has its own. Clicking a row edits it on the right. -->
+                    <ScrollViewer VerticalScrollBarVisibility="Auto" Focusable="False" FocusVisualStyle="{x:Null}">
                         <StackPanel>
                             <TextBlock Text="Cooling" Style="{StaticResource H1}"/>
                             <Border Style="{StaticResource Card}">
                                 <StackPanel>
-                                    <c:RingGauge x:Name="CoolRing" Width="210" Height="210" Thickness="16" InnerValue="0" TextSize="34"/>
-                                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,12,0,0">
+                                    <c:RingGauge x:Name="CoolRing" Width="150" Height="150" Thickness="13" InnerValue="0" TextSize="28"/>
+                                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,10,0,0">
                                         <Ellipse Width="9" Height="9" Fill="{StaticResource Accent}" VerticalAlignment="Center"/>
                                         <TextBlock x:Name="CoolRingFans" Text="Fans" Style="{StaticResource Label}" Margin="6,0,16,0"/>
                                         <Ellipse Width="9" Height="9" Fill="{StaticResource Green}" VerticalAlignment="Center"/>
@@ -218,22 +220,69 @@
                                 </StackPanel>
                             </Border>
                             <Border Style="{StaticResource Card}">
-                                <StackPanel>
-                                    <TextBlock Text="Apply to" Style="{StaticResource Label}" Margin="0,0,0,5"/>
-                                    <ComboBox x:Name="CoolTarget" SelectionChanged="CoolTarget_SelectionChanged"/>
-                                    <CheckBox x:Name="CoolOverride" Style="{StaticResource Toggle}" Content="Separate settings for this device" Margin="0,10,0,0"
-                                              Checked="CoolOverride_Changed" Unchecked="CoolOverride_Changed"/>
-                                    <StackPanel x:Name="CoolEditor">
+                                <ItemsControl x:Name="CoolList" Focusable="False" FocusVisualStyle="{x:Null}" Margin="0,-14,0,0">
+                                    <ItemsControl.GroupStyle>
+                                        <GroupStyle>
+                                            <GroupStyle.HeaderTemplate>
+                                                <DataTemplate>
+                                                    <Border BorderBrush="{StaticResource Muted}" BorderThickness="0,0,0,1" Margin="0,18,0,4" Padding="0,0,0,6">
+                                                        <TextBlock Text="{Binding Name}" FontSize="16" FontWeight="SemiBold" Foreground="{StaticResource Text}"/>
+                                                    </Border>
+                                                </DataTemplate>
+                                            </GroupStyle.HeaderTemplate>
+                                        </GroupStyle>
+                                    </ItemsControl.GroupStyle>
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate DataType="{x:Type local:CoolRowVm}">
+                                            <Button Style="{StaticResource RowButton}" Click="CoolRow_Click" Margin="{Binding Indent}">
+                                                <Grid>
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="*"/>
+                                                        <ColumnDefinition Width="Auto"/>
+                                                    </Grid.ColumnDefinitions>
+                                                    <StackPanel VerticalAlignment="Center" Margin="0,0,10,0">
+                                                        <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" ToolTip="{Binding Title}"/>
+                                                        <TextBlock Text="{Binding Detail}" Foreground="{Binding DetailBrush}" FontSize="12" TextTrimming="CharacterEllipsis" ToolTip="{Binding Detail}"/>
+                                                    </StackPanel>
+                                                    <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                                        <TextBlock Text="{Binding Duty}" FontSize="15" HorizontalAlignment="Right"/>
+                                                        <TextBlock Text="{Binding Rpm}" Style="{StaticResource Label}" HorizontalAlignment="Right"/>
+                                                    </StackPanel>
+                                                </Grid>
+                                            </Button>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </Border>
+                            <TextBlock Foreground="{StaticResource Muted}" TextWrapping="Wrap" FontSize="12" Margin="0,0,14,14"
+                                       Text="Safety: fans never drop below 20%, AIO pumps below 50%. If a curve's sensor is missing that channel runs at 100%. Above the critical coolant temperature everything runs at 100%."/>
+                        </StackPanel>
+                    </ScrollViewer>
+
+                    <!-- Right: settings for the selected row, then the curve with where things are right now. -->
+                    <Border Grid.Column="1" Style="{StaticResource Card}" Margin="0,46,14,14">
+                        <DockPanel>
+                            <StackPanel DockPanel.Dock="Top">
+                                <TextBlock x:Name="CoolEditTitle" FontSize="18" FontWeight="SemiBold"/>
+                                <TextBlock x:Name="CoolEditSub" Style="{StaticResource Label}" TextWrapping="Wrap" Margin="0,2,0,0"/>
+                                <CheckBox x:Name="CoolOverride" Style="{StaticResource Toggle}" Content="Separate settings for this device" Margin="0,8,0,0" HorizontalAlignment="Left"
+                                          Checked="CoolOverride_Changed" Unchecked="CoolOverride_Changed"/>
+                                <WrapPanel x:Name="CoolEditor" Margin="0,4,0,0">
+                                    <StackPanel Margin="0,0,24,0">
                                         <TextBlock Text="Mode" Style="{StaticResource FieldLabel}"/>
                                         <WrapPanel>
                                             <RadioButton x:Name="CoolModeCurve" Style="{StaticResource Chip}" GroupName="CoolMode" Content="Curve" Checked="CoolMode_Checked"/>
                                             <RadioButton x:Name="CoolModeFixed" Style="{StaticResource Chip}" GroupName="CoolMode" Content="Fixed" Checked="CoolMode_Checked"/>
                                             <RadioButton x:Name="CoolModeMax" Style="{StaticResource Chip}" GroupName="CoolMode" Content="Max" Checked="CoolMode_Checked"/>
                                         </WrapPanel>
-                                        <StackPanel x:Name="CoolCurvePanel">
+                                    </StackPanel>
+                                    <StackPanel x:Name="CoolCurvePanel" Orientation="Horizontal">
+                                        <StackPanel Width="240" Margin="0,0,24,0">
                                             <TextBlock Text="Temperature source" Style="{StaticResource FieldLabel}"/>
                                             <ComboBox x:Name="CoolSource" SelectionChanged="CoolField_Changed"/>
                                             <ComboBox x:Name="CoolCustomSensor" Margin="0,6,0,0" DisplayMemberPath="Label" SelectionChanged="CoolField_Changed"/>
+                                        </StackPanel>
+                                        <StackPanel>
                                             <TextBlock Text="Preset curves" Style="{StaticResource FieldLabel}"/>
                                             <WrapPanel>
                                                 <Button Style="{StaticResource ChipButton}" Content="Quiet" Tag="Quiet" Click="CoolPreset_Click"/>
@@ -242,21 +291,22 @@
                                                 <Button Style="{StaticResource ChipButton}" Content="Pump" Tag="Pump" Click="CoolPreset_Click"/>
                                             </WrapPanel>
                                         </StackPanel>
-                                        <StackPanel x:Name="CoolFixedPanel">
-                                            <TextBlock x:Name="CoolFixedLabel" Text="Fixed speed" Style="{StaticResource FieldLabel}"/>
-                                            <Slider x:Name="CoolFixed" Minimum="0" Maximum="100" TickFrequency="5" IsSnapToTickEnabled="True" ValueChanged="CoolFixed_ValueChanged"/>
-                                        </StackPanel>
                                     </StackPanel>
-                                </StackPanel>
-                            </Border>
-                            <TextBlock Foreground="{StaticResource Muted}" TextWrapping="Wrap" FontSize="12" Margin="0,0,14,14"
-                                       Text="Safety: fans never drop below 20%, AIO pumps below 50%. If a curve's sensor is missing that channel runs at 100%. Above the critical coolant temperature everything runs at 100%."/>
-                        </StackPanel>
-                    </ScrollViewer>
-                    <Border Grid.Column="1" Style="{StaticResource Card}" Margin="0,46,14,14">
-                        <DockPanel>
-                            <TextBlock DockPanel.Dock="Top" Text="Fan curve: drag points, double-click to add, right-click to remove" Style="{StaticResource Label}" Margin="0,0,0,10"/>
-                            <local:CurveEditor x:Name="CoolCurve" MinTemp="20" MaxTemp="80"/>
+                                    <StackPanel x:Name="CoolFixedPanel" Width="300">
+                                        <TextBlock x:Name="CoolFixedLabel" Text="Fixed speed" Style="{StaticResource FieldLabel}"/>
+                                        <Slider x:Name="CoolFixed" Minimum="0" Maximum="100" TickFrequency="5" IsSnapToTickEnabled="True" ValueChanged="CoolFixed_ValueChanged"/>
+                                    </StackPanel>
+                                </WrapPanel>
+                                <!-- Live readout: the source temperature, what the curve asks for, and what the device is actually doing. -->
+                                <Border Background="#2A2113" BorderBrush="#5A4320" BorderThickness="1" CornerRadius="8" Padding="10,6" Margin="0,10,0,10" HorizontalAlignment="Left">
+                                    <StackPanel Orientation="Horizontal">
+                                        <Ellipse Width="8" Height="8" Fill="{StaticResource Amber}" VerticalAlignment="Center"/>
+                                        <TextBlock x:Name="CoolLiveText" Text="Waiting for readings…" Foreground="{StaticResource Amber}" Margin="8,0,0,0" TextWrapping="Wrap"/>
+                                    </StackPanel>
+                                </Border>
+                                <TextBlock Text="Fan curve: drag points, double-click to add, right-click to remove" Style="{StaticResource Label}" Margin="0,0,0,6"/>
+                            </StackPanel>
+                            <local:CurveEditor x:Name="CoolCurve" MinTemp="20" MaxTemp="80" MinHeight="260"/>
                         </DockPanel>
                     </Border>
                 </Grid>

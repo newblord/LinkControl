@@ -135,6 +135,38 @@ public sealed class DeviceVm : RenameableVm
     }
 }
 
+/// <summary>
+/// A row in the Cooling screen's list: either a group ("All fans" / "All pumps", whose settings every device
+/// without its own uses) or one fan or pump.
+/// </summary>
+public sealed class CoolRowVm : Observable
+{
+    private string _title, _detail = "", _duty = "", _rpm = "";
+    private Brush _detailBrush = Theme.Muted;
+    private bool _selected;
+
+    public CoolRowVm(Target target, string section, string title, string? channel = null)
+    {
+        Target = target;
+        Section = section;
+        _title = title;
+        Channel = channel;
+    }
+
+    public Target Target { get; }
+    public string Section { get; }
+    public string? Channel { get; }
+    public bool IsGroup => Target.Kind != "device";
+    public Thickness Indent => IsGroup ? new Thickness(0) : new Thickness(14, 0, 0, 0);
+    public string Title { get => _title; set => Set(ref _title, value); }
+    public string Detail { get => _detail; set => Set(ref _detail, value); }
+    /// <summary>Accent when a device has its own settings, so they stand out from ones following the group.</summary>
+    public Brush DetailBrush { get => _detailBrush; set => Set(ref _detailBrush, value); }
+    public string Duty { get => _duty; set => Set(ref _duty, value); }
+    public string Rpm { get => _rpm; set => Set(ref _rpm, value); }
+    public bool IsSelected { get => _selected; set => Set(ref _selected, value); }
+}
+
 public sealed class ColorVm : Observable
 {
     private string _hex;

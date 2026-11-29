@@ -45,6 +45,9 @@ public partial class MainWindow : Window
         // Preview only devices with LEDs (Commander PRO fan headers, RX fans without RGB, ...).
         LightPreview.ItemsSource = new System.Windows.Data.ListCollectionView(_devices) { Filter = o => o is DeviceVm { LedCount: > 0 } };
         LightColors.ItemsSource = _colors;
+        var coolView = new System.Windows.Data.ListCollectionView(_coolRows);
+        coolView.GroupDescriptions.Add(new System.Windows.Data.PropertyGroupDescription(nameof(CoolRowVm.Section)));
+        CoolList.ItemsSource = coolView;
 
         _saveTimer = new() { Interval = TimeSpan.FromMilliseconds(400) };
         _saveTimer.Tick += (_, _) => { _saveTimer.Stop(); _app.ProfileEdited(); };
@@ -188,7 +191,8 @@ public partial class MainWindow : Window
             LoadLightingUi();
         }
 
-        if (CurrentCooling() is { } cs) CoolCurve.SetLive(ResolveTemp(cs.Source, cs.CustomSensorId, s));
+        _lastSnapshot = s;
+        RenderCooling(s);
         PsuCurve.SetLive(ResolveTemp(_app.ActiveProfile.Psu.Curve.Source, null, s));
 
         RenderPsu(s, rated);
@@ -598,19 +602,14 @@ public partial class MainWindow : Window
     private void RebuildTargets(IReadOnlyList<DeviceState> devices)
     {
         static bool Speed(DeviceState d) => d.Kind is Core.Devices.Link.LinkKind.Fan or Core.Devices.Link.LinkKind.AioPump or Core.Devices.Link.LinkKind.Pump;
-        static bool Pump(DeviceState d) => d.Kind is Core.Devices.Link.LinkKind.AioPump or Core.Devices.Link.LinkKind.Pump;
 
-        var cool = new List<Target> { new("All fans", "fans"), new("All pumps", "pumps", IsPump: true) };
         static string Label(DeviceState d) => d.Parent == "iCUE LINK" ? $"{d.Name} (ch {d.Channel})" : $"{d.Parent} · {d.Name}";
-        cool.AddRange(devices.Where(Speed).Select(d => new Target(Label(d), "device", d.Serial, Pump(d))));
+        RebuildCoolRows(devices.Where(Speed).ToList());
         var light = new List<Target> { new("All devices", "all") };
         light.AddRange(devices.Where(d => d.LedCount > 0).Select(d => new Target(Label(d), "device", d.Serial)));
 
-        var prevCool = CoolTarget.SelectedItem as Target;
         var prevLight = LightTarget.SelectedItem as Target;
         _loading = true;
-        CoolTarget.ItemsSource = cool;
-        CoolTarget.SelectedItem = cool.FirstOrDefault(t => t == prevCool) ?? cool[0];
         LightTarget.ItemsSource = light;
         LightTarget.SelectedItem = light.FirstOrDefault(t => t == prevLight) ?? light[0];
         _loading = false;
@@ -624,7 +623,7 @@ public partial class MainWindow : Window
     private CoolingSettings? CurrentCooling()
     {
         var p = _app.ActiveProfile;
-        return CoolTarget.SelectedItem switch
+        return CoolSelected switch
         {
             Target { Kind: "fans" } => p.Fans,
             Target { Kind: "pumps" } => p.Pumps,
@@ -636,7 +635,7 @@ public partial class MainWindow : Window
     private void LoadCoolingUi()
     {
         _loading = true;
-        var t = CoolTarget.SelectedItem as Target;
+        var t = CoolSelected;
         bool isDevice = t?.Kind == "device";
         CoolOverride.Visibility = isDevice ? Visibility.Visible : Visibility.Collapsed;
         CoolOverride.IsChecked = isDevice && _app.ActiveProfile.CoolingOverrides.ContainsKey(t!.Serial!);
@@ -656,7 +655,17 @@ public partial class MainWindow : Window
         CoolCurve.Settings = s;
         CoolCurve.IsEnabled = CoolEditor.IsEnabled;
         UpdateCoolVisibility(s);
+        var row = _coolRows.FirstOrDefault(r => r.IsSelected);
+        bool pump = t?.IsPump == true;
+        int n = _coolRows.Count(r => !r.IsGroup && r.Target.IsPump == pump);
+        CoolEditTitle.Text = row?.Title ?? "All fans";
+        CoolEditSub.Text = !isDevice
+            ? $"Used by every {(pump ? "pump" : "fan")} that doesn't have its own settings ({n} connected)."
+            : CoolOverride.IsChecked == true
+                ? $"{row?.Channel} · has its own settings in this profile."
+                : $"{row?.Channel} · follows {(pump ? "All pumps" : "All fans")}. Turn on separate settings to give it its own.";
         _loading = false;
+        if (_lastSnapshot is { } snap) RenderCooling(snap);
     }
 
     private void UpdateCoolVisibility(CoolingSettings s)
@@ -667,11 +676,130 @@ public partial class MainWindow : Window
         CoolCurve.Opacity = s.Mode == CoolingMode.Curve ? 1 : 0.35;
     }
 
-    private void CoolTarget_SelectionChanged(object sender, SelectionChangedEventArgs e) { if (!_loading) LoadCoolingUi(); }
+    private readonly ObservableCollection<CoolRowVm> _coolRows = [];
+    private string _coolSelKey = "fans";
+    private EngineSnapshot? _lastSnapshot;
+    private Target? CoolSelected => _coolRows.FirstOrDefault(r => r.IsSelected)?.Target;
+
+    private static string CoolKey(Target t) => t.Kind == "device" ? t.Serial! : t.Kind;
+
+    /// <summary>Cooling list: "All fans" then each fan, "All pumps" then each pump (the section is named like Home's).</summary>
+    private void RebuildCoolRows(List<DeviceState> devices)
+    {
+        static bool IsPump(DeviceState d) => d.Kind is Core.Devices.Link.LinkKind.AioPump or Core.Devices.Link.LinkKind.Pump;
+        static string Where(DeviceState d) => d.Parent == "iCUE LINK" ? $"Channel {d.Channel}" : d.Parent;
+        var fans = devices.Where(d => !IsPump(d)).ToList();
+        var pumps = devices.Where(IsPump).ToList();
+        string pumpSection = pumps.Count > 0 && pumps.All(d => d.Kind == Core.Devices.Link.LinkKind.AioPump) ? "AIO Cooler" : "Pumps";
+
+        _coolRows.Clear();
+        _coolRows.Add(new CoolRowVm(new("All fans", "fans"), "Fans", "All fans"));
+        foreach (var d in fans) _coolRows.Add(new CoolRowVm(new(d.Name, "device", d.Serial), "Fans", d.Name, Where(d)));
+        // A system without a pump doesn't need the pump settings; they're still shown when nothing is connected.
+        if (pumps.Count > 0 || devices.Count == 0)
+        {
+            _coolRows.Add(new CoolRowVm(new("All pumps", "pumps", IsPump: true), pumpSection, "All pumps"));
+            foreach (var d in pumps) _coolRows.Add(new CoolRowVm(new(d.Name, "device", d.Serial, true), pumpSection, d.Name, Where(d)));
+        }
+        var sel = _coolRows.FirstOrDefault(r => CoolKey(r.Target) == _coolSelKey) ?? _coolRows[0];
+        sel.IsSelected = true;
+        _coolSelKey = CoolKey(sel.Target);
+    }
+
+    private void CoolRow_Click(object sender, RoutedEventArgs e)
+    {
+        if (((FrameworkElement)sender).DataContext is not CoolRowVm row) return;
+        foreach (var r in _coolRows) r.IsSelected = r == row;
+        _coolSelKey = CoolKey(row.Target);
+        LoadCoolingUi();
+    }
+
+    private string SourceName(CoolingSettings c) => c.Source switch
+    {
+        SensorSource.Custom => (CoolCustomSensor.ItemsSource as IEnumerable<SensorOption>)?.FirstOrDefault(o => o.Id == c.CustomSensorId)?.Label.Split(" · ").Last() ?? "Custom sensor",
+        SensorSource.CpuGpuMax => "CPU/GPU",
+        _ => DisplayNames.Of(c.Source),
+    };
+
+    private string Summary(CoolingSettings c) => c.Mode switch
+    {
+        CoolingMode.Fixed => $"Fixed {c.FixedDuty}%",
+        CoolingMode.Max => "Max speed",
+        _ => $"Curve · {SourceName(c)}",
+    };
+
+    /// <summary>Cooling screen: each row's settings summary and readings, plus the live readout and marker on the curve.</summary>
+    private void RenderCooling(EngineSnapshot s)
+    {
+        var p = _app.ActiveProfile;
+        var bySerial = new Dictionary<string, DeviceState>();
+        foreach (var d in s.Devices) bySerial.TryAdd(d.Serial, d);
+        DeviceState? Dev(CoolRowVm r) => r.Target.Serial is { } k ? bySerial.GetValueOrDefault(k) : null;
+        bool Own(CoolRowVm r) => r.Target.Serial is { } k && p.CoolingOverrides.ContainsKey(k);
+
+        foreach (var r in _coolRows)
+        {
+            if (r.IsGroup)
+            {
+                var members = _coolRows.Where(m => !m.IsGroup && m.Target.IsPump == r.Target.IsPump).ToList();
+                int own = members.Count(Own);
+                r.Detail = Summary(r.Target.IsPump ? p.Pumps : p.Fans) + (own > 0 ? $" · {own} with own settings" : "");
+                var duties = members.Select(Dev).OfType<DeviceState>().Select(d => d.Duty).ToList();
+                r.Duty = duties.Count > 0 ? $"{duties.Average():0}%" : "";
+                r.Rpm = duties.Count > 1 ? "average" : "";
+            }
+            else
+            {
+                bool own = p.CoolingOverrides.TryGetValue(r.Target.Serial!, out var o);
+                r.Detail = own ? $"{r.Channel} · own: {Summary(o!)}" : $"{r.Channel} · same as {(r.Target.IsPump ? "all pumps" : "all fans")}";
+                r.DetailBrush = own ? Theme.Cyan : Theme.Muted;
+                var d = Dev(r);
+                r.Duty = d is null ? "" : $"{d.Duty}%";
+                r.Rpm = d?.Rpm is { } rpm ? $"{rpm:N0} rpm" : "";
+            }
+        }
+
+        // Live readout for the selected row. A device without its own settings runs on its group's curve.
+        var t = CoolSelected;
+        var c = CurrentCooling() ?? (t?.IsPump == true ? p.Pumps : p.Fans);
+        double? temp = ResolveTemp(c.Source, c.CustomSensorId, s);
+        int? running = null;
+        string runText = "";
+        if (t is { Kind: "device", Serial: { } serial })
+        {
+            if (bySerial.GetValueOrDefault(serial) is { } dev)
+            {
+                running = dev.Duty;
+                runText = $"running {dev.Duty}%" + (dev.Rpm is { } rpm ? $" · {rpm:N0} rpm" : "");
+            }
+        }
+        else if (t is not null)
+        {
+            // Group: average over the devices that actually follow it.
+            var followers = _coolRows.Where(m => !m.IsGroup && m.Target.IsPump == t.IsPump && !Own(m)).Select(Dev).OfType<DeviceState>().ToList();
+            if (followers.Count > 0)
+            {
+                running = (int)Math.Round(followers.Average(f => f.Duty));
+                var rpms = followers.Select(f => f.Rpm).OfType<int>().ToList();
+                string what = t.IsPump ? (followers.Count == 1 ? "pump" : "pumps") : (followers.Count == 1 ? "fan" : "fans");
+                runText = $"{followers.Count} {what} running {(followers.Count > 1 ? "an average of " : "")}{running}%"
+                    + (rpms.Count > 0 ? $" · {rpms.Average():N0} rpm" : "");
+            }
+        }
+        string src = SourceName(c);
+        string head = c.Mode switch
+        {
+            CoolingMode.Fixed => $"Fixed at {c.FixedDuty}%",
+            CoolingMode.Max => "Max speed",
+            _ => temp is { } tc ? $"{src} {tc:0.0} °C → curve {c.Evaluate(tc)}%" : $"{src}: no reading, so this runs at 100% for safety",
+        };
+        CoolLiveText.Text = runText.Length > 0 ? $"{head}     {runText}" : head;
+        CoolCurve.SetLive(temp, c.Mode == CoolingMode.Curve ? running : null, src);
+    }
 
     private void CoolOverride_Changed(object sender, RoutedEventArgs e)
     {
-        if (_loading || CoolTarget.SelectedItem is not Target { Kind: "device", Serial: { } serial } t) return;
+        if (_loading || CoolSelected is not { Kind: "device", Serial: { } serial } t) return;
         var p = _app.ActiveProfile;
         if (CoolOverride.IsChecked == true) p.CoolingOverrides[serial] = Clone(t.IsPump ? p.Pumps : p.Fans);
         else p.CoolingOverrides.Remove(serial);
