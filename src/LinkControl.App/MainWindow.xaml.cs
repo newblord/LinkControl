@@ -46,7 +46,7 @@ public partial class MainWindow : Window
         var lightView = new System.Windows.Data.ListCollectionView(_lightRows);
         lightView.GroupDescriptions.Add(new System.Windows.Data.PropertyGroupDescription(nameof(LightRowVm.Section)));
         LightList.ItemsSource = lightView;
-        LightPreview.ItemsSource = _lightRows;
+        LightPreview.ItemsSource = lightView;
         LightAllRow.Content = _lightAll;
         LightColors.ItemsSource = _colors;
         var coolView = new System.Windows.Data.ListCollectionView(_coolRows);
@@ -71,7 +71,6 @@ public partial class MainWindow : Window
         _wheel.Add(new Rgb(255, 255, 255));
         ColorWheel.Segments = _wheel.Select(c => new RingSegment(BrushOf(c))).ToList();
         ColorWheel.SegmentClicked += WheelClicked;
-        ProfileRing.SegmentClicked += i => { if (i < _app.Profiles.Count) _app.SetActiveProfile(_app.Profiles[i]); };
         _loading = false;
 
         CoolCurve.Changed += Edited;
@@ -614,41 +613,20 @@ public partial class MainWindow : Window
         LoadPsuUi();
     }
 
+    /// <summary>One chip per profile in the Cooling screen's profile bar; the active one is checked.</summary>
     private void RefreshProfileLists()
     {
-        var palette = new Brush[] { Theme.Cyan, Theme.Green, Theme.Amber };
-        ProfileRing.Segments = _app.Profiles.Select((p, i) => new RingSegment(palette[i % palette.Length], p.Name)).ToList();
-        ProfileRing.SelectedIndex = _app.Profiles.IndexOf(_app.ActiveProfile);
-        ProfileRing.CenterText = _app.ActiveProfile.Name;
-        ProfileRing.CenterSubText = "active";
-        ProfileRing.Refresh();
-        RenderProfileSummary();
-    }
-
-    private void RenderProfileSummary()
-    {
-        var p = _app.ActiveProfile;
-        (SumFans.Text, SumFansSub.Text) = Describe(p.Fans);
-        (SumPump.Text, SumPumpSub.Text) = Describe(p.Pumps);
-        if (p.CoolingOverrides.Count > 0) SumFansSub.Text += $" · {p.CoolingOverrides.Count} device override(s)";
-        SumLight.Text = $"{p.Lighting.Effect} · {p.Lighting.Brightness}%";
-        SumLightColors.Children.Clear();
-        foreach (var hex in p.Lighting.Colors)
-            SumLightColors.Children.Add(new System.Windows.Shapes.Ellipse { Width = 16, Height = 16, Margin = new Thickness(0, 0, 5, 0), Fill = BrushOf(Rgb.Parse(hex)) });
-        SumPsu.Text = p.Psu.FanMode.ToString();
-        SumPsuSub.Text = p.Psu.FanMode switch
+        ProfileChips.Children.Clear();
+        foreach (var profile in _app.Profiles)
         {
-            PsuFanMode.Fixed => $"{p.Psu.FixedDuty}%",
-            PsuFanMode.Curve => $"follows {p.Psu.Curve.Source}",
-            _ => "PSU's own zero-RPM curve",
-        };
-
-        static (string, string) Describe(CoolingSettings c) => c.Mode switch
-        {
-            CoolingMode.Fixed => ("Fixed", $"{c.FixedDuty}%"),
-            CoolingMode.Max => ("Max", "100% always"),
-            _ => ("Curve", $"follows {c.Source} · {c.Points.Count} points"),
-        };
+            var chip = new RadioButton
+            {
+                Style = (Style)FindResource("Chip"), GroupName = "Profile", Content = profile.Name, Tag = profile,
+                IsChecked = profile == _app.ActiveProfile,
+            };
+            chip.Checked += (_, _) => { if (chip.Tag is Profile pr && pr != _app.ActiveProfile) _app.SetActiveProfile(pr); };
+            ProfileChips.Children.Add(chip);
+        }
     }
 
     private void ProfileNew_Click(object sender, RoutedEventArgs e)
@@ -680,12 +658,48 @@ public partial class MainWindow : Window
 
     private void ProfileRename_Click(object sender, RoutedEventArgs e)
     {
+        ProfileRenameBox.Text = _app.ActiveProfile.Name;
+        ProfileRenameError.Text = "";
+        ProfileChips.Visibility = Visibility.Collapsed;
+        ProfileRenamePanel.Visibility = Visibility.Visible;
+        ProfileRenameBox.Focus();
+        ProfileRenameBox.SelectAll();
+    }
+
+    private void ProfileRenameBox_KeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Enter) CommitProfileRename();
+        else if (e.Key == Key.Escape) EndProfileRename();
+    }
+
+    private void ProfileRenameBox_LostFocus(object sender, KeyboardFocusChangedEventArgs e)
+    {
+        if (ProfileRenamePanel.Visibility == Visibility.Visible) CommitProfileRename();
+    }
+
+    private void CommitProfileRename()
+    {
         var name = ProfileRenameBox.Text.Trim();
-        if (name.Length == 0 || _app.Profiles.Any(x => x.Name.Equals(name, StringComparison.OrdinalIgnoreCase))) return;
-        _app.Store.Rename(_app.ActiveProfile, name);
+        var current = _app.ActiveProfile;
+        if (name.Length == 0 || name == current.Name) { EndProfileRename(); return; }
+        if (name.IndexOfAny(System.IO.Path.GetInvalidFileNameChars()) >= 0) { ProfileRenameError.Text = "That name can't be used for a file."; return; }
+        if (_app.Profiles.Any(x => x != current && x.Name.Equals(name, StringComparison.OrdinalIgnoreCase)))
+        {
+            ProfileRenameError.Text = "Another profile already has that name.";
+            return;
+        }
+        EndProfileRename();
+        _app.Store.Rename(current, name);
         _app.ReloadProfiles();
         _app.SetActiveProfile(_app.Profiles.First(x => x.Name == name));
-        ProfileRenameBox.Text = "";
+    }
+
+    private void EndProfileRename()
+    {
+        ProfileRenamePanel.Visibility = Visibility.Collapsed;
+        ProfileChips.Visibility = Visibility.Visible;
+        ProfileRenameError.Text = "";
+        Keyboard.ClearFocus();
     }
 
     private string UniqueName(string baseName)
@@ -922,22 +936,6 @@ public partial class MainWindow : Window
         if (_loading || CurrentCooling() is not { } s) return;
         s.FixedDuty = (int)CoolFixed.Value;
         CoolFixedLabel.Text = $"Fixed speed: {s.FixedDuty}%";
-        Edited();
-    }
-
-    private void CoolPreset_Click(object sender, RoutedEventArgs e)
-    {
-        if (CurrentCooling() is not { } s) return;
-        var preset = ((Button)sender).Tag as string switch
-        {
-            "Quiet" => Defaults.QuietFans(),
-            "Performance" => Defaults.PerformanceFans(),
-            "Pump" => Defaults.Pump(),
-            _ => Defaults.BalancedFans(),
-        };
-        s.Points = preset.Points;
-        s.Mode = CoolingMode.Curve;
-        LoadCoolingUi();
         Edited();
     }
 
@@ -1262,7 +1260,6 @@ public partial class MainWindow : Window
         Grid.SetColumnSpan(PsuFanCard, curve ? 1 : 2);
         _loading = false;
         if (_snap is { } snap) RenderPsuFan(snap);
-        RenderProfileSummary();
     }
 
     private void PsuMode_Checked(object sender, RoutedEventArgs e)
@@ -1399,7 +1396,6 @@ public partial class MainWindow : Window
         if (_loading) return;
         // Push to the engine immediately for live feedback; debounce the disk write.
         _app.Engine.ApplyProfile(_app.ActiveProfile);
-        RenderProfileSummary();
         _saveTimer.Stop();
         _saveTimer.Start();
     }

@@ -267,7 +267,8 @@
                                 <TextBlock x:Name="CoolEditSub" Style="{StaticResource Label}" TextWrapping="Wrap" Margin="0,2,0,0"/>
                                 <CheckBox x:Name="CoolOverride" Style="{StaticResource Toggle}" Content="Separate settings for this device" Margin="0,8,0,0" HorizontalAlignment="Left"
                                           Checked="CoolOverride_Changed" Unchecked="CoolOverride_Changed"/>
-                                <WrapPanel x:Name="CoolEditor" Margin="0,4,0,0">
+                                <WrapPanel Margin="0,4,0,0">
+                                <WrapPanel x:Name="CoolEditor">
                                     <StackPanel Margin="0,0,24,0">
                                         <TextBlock Text="Mode" Style="{StaticResource FieldLabel}"/>
                                         <WrapPanel>
@@ -282,19 +283,34 @@
                                             <ComboBox x:Name="CoolSource" SelectionChanged="CoolField_Changed"/>
                                             <ComboBox x:Name="CoolCustomSensor" Margin="0,6,0,0" DisplayMemberPath="Label" SelectionChanged="CoolField_Changed"/>
                                         </StackPanel>
-                                        <StackPanel>
-                                            <TextBlock Text="Preset curves" Style="{StaticResource FieldLabel}"/>
-                                            <WrapPanel>
-                                                <Button Style="{StaticResource ChipButton}" Content="Quiet" Tag="Quiet" Click="CoolPreset_Click"/>
-                                                <Button Style="{StaticResource ChipButton}" Content="Balanced" Tag="Balanced" Click="CoolPreset_Click"/>
-                                                <Button Style="{StaticResource ChipButton}" Content="Performance" Tag="Performance" Click="CoolPreset_Click"/>
-                                                <Button Style="{StaticResource ChipButton}" Content="Pump" Tag="Pump" Click="CoolPreset_Click"/>
-                                            </WrapPanel>
-                                        </StackPanel>
                                     </StackPanel>
                                     <StackPanel x:Name="CoolFixedPanel" Width="300">
                                         <TextBlock x:Name="CoolFixedLabel" Text="Fixed speed" Style="{StaticResource FieldLabel}"/>
                                         <Slider x:Name="CoolFixed" Minimum="0" Maximum="100" TickFrequency="5" IsSnapToTickEnabled="True" ValueChanged="CoolFixed_ValueChanged"/>
+                                    </StackPanel>
+                                </WrapPanel>
+                                    <!-- Profiles: a profile holds every cooling, lighting and PSU fan setting; switching applies all of them. -->
+                                    <StackPanel Margin="24,0,0,0">
+                                        <!-- "Profile", then the manage buttons with a line under them, then the profiles. -->
+                                        <TextBlock Text="Profile" Style="{StaticResource FieldLabel}"
+                                                   ToolTip="A profile holds the cooling, lighting and PSU fan settings. Switch here or from the tray icon."/>
+                                        <Border BorderBrush="{StaticResource Muted}" BorderThickness="0,0,0,1" Padding="0,0,0,2" Margin="0,0,0,8" HorizontalAlignment="Left">
+                                            <StackPanel Orientation="Horizontal" TextElement.FontSize="12">
+                                                <Button Style="{StaticResource ChipButton}" Content="+ New" Click="ProfileNew_Click" ToolTip="New profile with default settings"/>
+                                                <Button Style="{StaticResource ChipButton}" Content="Duplicate" Click="ProfileDuplicate_Click" ToolTip="Copy the active profile"/>
+                                                <Button Style="{StaticResource ChipButton}" Content="Rename" Click="ProfileRename_Click" ToolTip="Rename the active profile"/>
+                                                <Button Style="{StaticResource ChipButton}" Content="Delete" Click="ProfileDelete_Click" ToolTip="Delete the active profile"/>
+                                                <Button Style="{StaticResource IconButton}" Content="&#xE838;" FontSize="14" Click="OpenFolder_Click" ToolTip="Open the profiles folder" VerticalAlignment="Top" Margin="2,4,0,0"/>
+                                            </StackPanel>
+                                        </Border>
+                                        <Grid HorizontalAlignment="Left">
+                                            <WrapPanel x:Name="ProfileChips"/>
+                                            <StackPanel x:Name="ProfileRenamePanel" Orientation="Horizontal" Visibility="Collapsed" Margin="0,0,0,6">
+                                                <TextBox x:Name="ProfileRenameBox" MinWidth="200" KeyDown="ProfileRenameBox_KeyDown" LostKeyboardFocus="ProfileRenameBox_LostFocus"
+                                                         ToolTip="Enter to save, Esc to cancel"/>
+                                                <TextBlock x:Name="ProfileRenameError" Foreground="{StaticResource Warn}" VerticalAlignment="Center" Margin="10,0,0,0"/>
+                                            </StackPanel>
+                                        </Grid>
                                     </StackPanel>
                                 </WrapPanel>
                                 <!-- Live readout: the source temperature, what the curve asks for, and what the device is actually doing. -->
@@ -401,7 +417,7 @@
                                 </StackPanel>
                                 <!-- Effects as buttons; only the controls the chosen effect uses are shown below. -->
                                 <StackPanel x:Name="LightEditor">
-                                <TextBlock Text="Effect" Style="{StaticResource FieldLabel}" Margin="0,4,0,6"/>
+                                <TextBlock Text="Effect" Style="{StaticResource FieldLabel}" Margin="0,16,0,6"/>
                                 <WrapPanel x:Name="LightEffects"/>
                                 <TextBlock x:Name="LightEffectHint" Style="{StaticResource Label}" TextWrapping="Wrap" Margin="0,2,0,0"/>
                                 <Grid Margin="0,14,0,0">
@@ -471,7 +487,20 @@
                             <DockPanel>
                                 <TextBlock DockPanel.Dock="Top" Text="Live preview (what's sent to the LEDs) · click a device to edit it" Style="{StaticResource Label}" Margin="0,0,0,10"/>
                                 <ScrollViewer VerticalScrollBarVisibility="Auto" Focusable="False">
+                                    <!-- Grouped like the list: Fans, Memory, AIO Cooler (and others), each section wrapping its tiles. -->
                                     <ItemsControl x:Name="LightPreview" Focusable="False">
+                                        <ItemsControl.GroupStyle>
+                                            <GroupStyle>
+                                                <GroupStyle.HeaderTemplate>
+                                                    <DataTemplate>
+                                                        <Border BorderBrush="{StaticResource Muted}" BorderThickness="0,0,0,1" Margin="0,6,8,10" Padding="0,0,0,6">
+                                                            <TextBlock Text="{Binding Name}" FontSize="16" FontWeight="SemiBold" Foreground="{StaticResource Text}"/>
+                                                        </Border>
+                                                    </DataTemplate>
+                                                </GroupStyle.HeaderTemplate>
+                                            </GroupStyle>
+                                        </ItemsControl.GroupStyle>
+                                        <!-- Sections stack; the tiles inside each section wrap. -->
                                         <ItemsControl.ItemsPanel>
                                             <ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate>
                                         </ItemsControl.ItemsPanel>
@@ -616,7 +645,7 @@
                                             <TextBlock x:Name="PowerStats" Style="{StaticResource Label}" VerticalAlignment="Center" Margin="24,0,0,0"/>
                                         </StackPanel>
                                     </DockPanel>
-                                    <c:PowerChart x:Name="PowerChart" Height="240"/>
+                                    <c:PowerChart x:Name="PowerChart" Height="360"/>
                                 </DockPanel>
                             </Border>
                         </StackPanel>
@@ -823,75 +852,6 @@
                         </Border>
                     </StackPanel>
                 </ScrollViewer>
-            </TabItem>
-
-            <!-- ===================== PROFILES -->
-            <TabItem Header="Profiles" Tag="&#xE8F1;">
-                <Grid>
-                    <Grid.RowDefinitions>
-                        <RowDefinition Height="Auto"/>
-                        <RowDefinition Height="*"/>
-                    </Grid.RowDefinitions>
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="420"/>
-                        <ColumnDefinition Width="*"/>
-                    </Grid.ColumnDefinitions>
-                    <TextBlock Text="Profiles" Style="{StaticResource H1}" Grid.ColumnSpan="2"/>
-                    <Border Grid.Row="1" Style="{StaticResource Card}" VerticalAlignment="Top">
-                        <StackPanel>
-                            <c:SegmentRing x:Name="ProfileRing" Width="360" Height="360" Thickness="30" GapDegrees="4" TrackUnselected="True" ShowLabels="True"/>
-                            <TextBlock Text="Click a segment to switch profile" Style="{StaticResource Label}" HorizontalAlignment="Center" Margin="0,6,0,0"/>
-                        </StackPanel>
-                    </Border>
-                    <StackPanel Grid.Row="1" Grid.Column="1">
-                        <UniformGrid Columns="2">
-                            <Border Style="{StaticResource Card}">
-                                <StackPanel>
-                                    <TextBlock Text="Fans" Style="{StaticResource Label}"/>
-                                    <TextBlock x:Name="SumFans" Style="{StaticResource Big}" Margin="0,4,0,0"/>
-                                    <TextBlock x:Name="SumFansSub" Style="{StaticResource Label}"/>
-                                </StackPanel>
-                            </Border>
-                            <Border Style="{StaticResource Card}">
-                                <StackPanel>
-                                    <TextBlock Text="Pump" Style="{StaticResource Label}"/>
-                                    <TextBlock x:Name="SumPump" Style="{StaticResource Big}" Margin="0,4,0,0"/>
-                                    <TextBlock x:Name="SumPumpSub" Style="{StaticResource Label}"/>
-                                </StackPanel>
-                            </Border>
-                            <Border Style="{StaticResource Card}">
-                                <StackPanel>
-                                    <TextBlock Text="Lighting" Style="{StaticResource Label}"/>
-                                    <TextBlock x:Name="SumLight" Style="{StaticResource Big}" Margin="0,4,0,0"/>
-                                    <StackPanel x:Name="SumLightColors" Orientation="Horizontal" Margin="0,6,0,0"/>
-                                </StackPanel>
-                            </Border>
-                            <Border Style="{StaticResource Card}">
-                                <StackPanel>
-                                    <TextBlock Text="PSU fan" Style="{StaticResource Label}"/>
-                                    <TextBlock x:Name="SumPsu" Style="{StaticResource Big}" Margin="0,4,0,0"/>
-                                    <TextBlock x:Name="SumPsuSub" Style="{StaticResource Label}"/>
-                                </StackPanel>
-                            </Border>
-                        </UniformGrid>
-                        <Border Style="{StaticResource Card}">
-                            <StackPanel>
-                                <TextBlock Text="Manage the active profile" Style="{StaticResource Label}" Margin="0,0,0,8"/>
-                                <WrapPanel>
-                                    <Button Style="{StaticResource ChipButton}" Content="+ New" Click="ProfileNew_Click"/>
-                                    <Button Style="{StaticResource ChipButton}" Content="Duplicate" Click="ProfileDuplicate_Click"/>
-                                    <Button Style="{StaticResource ChipButton}" Content="Delete" Click="ProfileDelete_Click"/>
-                                    <Button Style="{StaticResource ChipButton}" Content="Open folder" Click="OpenFolder_Click"/>
-                                </WrapPanel>
-                                <TextBlock Text="Rename" Style="{StaticResource FieldLabel}"/>
-                                <DockPanel>
-                                    <Button DockPanel.Dock="Right" Style="{StaticResource ChipButton}" Content="Rename" Margin="8,0,0,0" Click="ProfileRename_Click"/>
-                                    <TextBox x:Name="ProfileRenameBox"/>
-                                </DockPanel>
-                            </StackPanel>
-                        </Border>
-                    </StackPanel>
-                </Grid>
             </TabItem>
 
             <!-- ===================== SETTINGS -->

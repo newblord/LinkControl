@@ -27,13 +27,14 @@ CPU or GPU temperature, runs RGB effects, and shows live system sensors on a coc
 
 | Screen | What it does |
 |---|---|
-| **Home** | Ring gauges for coolant, GPU, CPU and system power. Fan and pump output bars, fail-safe status, and every LINK device with its speed, duty and live LED colours. |
-| **Cooling** | Curve, Fixed or Max mode for all fans, all pumps, or individual devices. Curves can follow coolant, CPU, GPU, CPU/GPU max, PSU temperature or any sensor: system sensors, QX fan and other LINK device temperatures, or Commander temperature probes. Drag-to-edit curve editor with a live operating point, plus Quiet, Balanced and Performance presets. |
-| **Lighting** | Static, Breathing, Color shift, Rainbow, Rainbow wave (spans the whole chain), Color wave, Spinner, Marquee and Temperature effects. Colour wheel, up to 8 colours, brightness, speed and per-device overrides. |
-| **Power** | PSU load, efficiency and temperature gauges. Per-rail voltage, current and power with how loaded each rail is, estimated draw from the wall, and uptime. A power history chart (last 10, 30 or 60 minutes), energy used today, this session and over 7 and 30 days, with an optional cost from your price per kWh (set in Settings). The PSU fan in hardware, fixed or curve mode. |
+| **Home** | Ring gauges for coolant, GPU, CPU and system power, fail-safe status, and every device grouped into Fans, Memory, AIO Cooler and Power supply with its speed, temperature and live LED colours. Devices can be renamed. |
+| **Cooling** | Every fan and pump listed in groups, each following the group settings or with its own: Curve, Fixed or Max. Curves can follow coolant, CPU, GPU, CPU/GPU max, PSU temperature or any sensor: system sensors, QX fan and other LINK device temperatures, or Commander temperature probes. Drag-to-edit curve editor showing the current temperature, what the curve asks for and what the device is actually running at. Switch, create, duplicate, rename and delete profiles beside the fan settings. |
+| **Lighting** | Every device with LEDs listed in groups, following All devices or with its own lighting. Static, Breathing, Color shift, Color wave, Spinner, Marquee, Rainbow, Rainbow wave (spans the whole chain) and Temperature effects, showing only the controls each effect uses. Colour wheel, up to 8 colours, brightness and speed, and a live preview drawn like the hardware. |
+| **Power** | Shown when a supported Corsair PSU is connected. PSU load, efficiency and temperature gauges. Per-rail voltage, current and power with how loaded each rail is, estimated draw from the wall, and uptime. A power history chart (last 10, 30 or 60 minutes), energy used today, this session and over 7 and 30 days, with an optional cost from your price per kWh (set in Settings). The PSU fan in hardware, fixed or curve mode. |
 | **System** | CPU (temperature, package power, clocks, voltage, load), GPU (core and hot-spot temperature, memory temperature, power, clocks, fan, VRAM), RAM, and a live table of every sensor with min and max. |
-| **Profiles** | Switch profiles from a ring selector, the header or the tray menu. Profiles are plain JSON in `%AppData%\LinkControl\profiles`, and edits apply live and save automatically. |
 | **Settings** | Start with Windows (elevated logon task), start minimized, critical coolant temperature, device status and log. |
+
+A profile holds the cooling, lighting and PSU fan settings. Switch profiles on the Cooling screen or from the tray menu. Profiles are plain JSON in `%AppData%\LinkControl\profiles`, and edits apply live and save automatically.
 
 ## Supported hardware
 
