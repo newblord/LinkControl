@@ -52,7 +52,7 @@ CPU or GPU temperature, runs RGB effects, and shows live system sensors on a coc
 - The adapter, Commander DUO and LCD support follow OpenLinkHub's documentation and haven't been tested on real
   hardware yet; reports are welcome.
 
-**Commander and Lighting Node controllers** (untested on real hardware so far, please report results):
+**Commander and Lighting Node controllers, older AIOs** (untested on real hardware so far, please report results):
 
 | Controller | USB ID | What LinkControl controls |
 |---|---|---|
@@ -61,10 +61,17 @@ CPU or GPU temperature, runs RGB effects, and shows live system sensors on a coc
 | Commander CORE (Elite Capellix / Elite LCD AIOs), Commander ST | `0C1C`, `0C32` | AIO pump, 6 fans, liquid temperature, temperature probes |
 | Commander CORE XT | `0C2A` | 6 fans, temperature probes |
 | iCUE COMMANDER DUO (own USB connection) | `0C56` | 2 fans, temperature probes, 2 ARGB ports (LED counts detected) |
+| Hydro H100i / H115i Platinum, H100i Platinum SE | `0C18`, `0C17`, `0C19` | pump, 2 fans, liquid temperature, pump-cap and fan LEDs |
+| Hydro H60i / H100i / H115i / H150i PRO XT | `0C29`, `0C20`, `0C21`, `0C22` | pump, 2 or 3 fans, liquid temperature, pump-cap LEDs |
+| iCUE H100i / H115i / H150i ELITE RGB (black and white) | `0C35`, `0C36`, `0C37`, `0C40`, `0C41` | pump, 2 or 3 fans, liquid temperature, pump-cap LEDs |
 
 Controller fans and pumps appear on the Home and Cooling screens like LINK devices and follow the same curves and fail-safes.
 Their temperature probes show up as curve sources (choose **Custom sensor**). On exit, controller fans are parked at a fixed
 60% and Commander CORE pumps at 100%, because these devices keep the last speed they were given.
+
+- **Hydro Platinum / PRO XT / ELITE RGB pumps** only have quiet, balanced and extreme modes, so the pump's duty picks
+  one: below 60% is quiet, 60-84% balanced, 85% and up extreme. On exit the fans get a liquid-temperature curve the cooler
+  runs by itself (30% at 20 °C up to 100% at 45 °C) and the pump goes to balanced. The protocol follows liquidctl.
 
 - **ARGB LED counts:** Commander PRO and Lighting Node ports can't detect what is plugged in, so each port starts at 30 LEDs.
   Pick the port on the **Lighting** screen and set **LEDs on this port** to the total of everything on it (LL fan 16,
@@ -213,7 +220,7 @@ iscc /DAppVersion=0.2.0 /DSourceDir=$PWD\out\publish installer\LinkControl.iss  
 ## Not implemented yet
 
 - Custom images and animations on LCD screens
-- Pre-LINK AIOs (Hydro Platinum / PRO XT, Hydro v2)
+- Hydro v2 / Hydro Series AIOs (H80i v2, H100i v2, H115i; Asetek USB, not HID)
 - Keyboards, mice and headsets
 - Code signing for the installer
 - Firmware updates (use iCUE for those)

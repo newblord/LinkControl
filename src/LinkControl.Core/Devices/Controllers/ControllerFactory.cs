@@ -16,6 +16,7 @@ public static class ControllerFactory
             ControllerFamily.CommanderPro => new CommanderPro(io, model, serial, ledCount),
             ControllerFamily.CommanderCore => new CommanderCore(io, model, serial, coreLighting),
             ControllerFamily.CommanderDuo => new CommanderDuo(io, model, serial),
+            ControllerFamily.HydroPlatinum => new HydroPlatinum(io, model, serial),
             _ => throw new NotSupportedException(model.Name),
         };
     }

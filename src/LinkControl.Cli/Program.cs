@@ -8,7 +8,7 @@ using LinkControl.Core.Hid;
 //   psu      read PSU status (read-only PMBus queries)
 //   hub      take the LINK hub into software mode, list devices + sensors, return it to hardware mode
 //   fans N   hub: set every fan/pump to N% for 10 s, then hand back to hardware mode
-//   controllers  Commander PRO / CORE / CORE XT / ST and Lighting Node: channels, rpm, probes (read-only)
+//   controllers  Commander PRO / CORE / CORE XT / ST / DUO, Lighting Node and Hydro AIOs: channels, rpm, probes (read-only)
 
 var cmd = args.FirstOrDefault() ?? "scan";
 try
@@ -27,7 +27,7 @@ try
         {
             // Read-only: lists channels and readings; nothing is changed, so the device keeps its own settings.
             var found = DeviceScanner.FindControllers().ToList();
-            if (found.Count == 0) Console.WriteLine("No Commander PRO / CORE / Lighting Node controller found.");
+            if (found.Count == 0) Console.WriteLine("No Commander, Lighting Node or Hydro AIO found.");
             foreach (var (dev, model, serial) in found)
             {
                 using var c = ControllerFactory.Create(dev, model, serial);
