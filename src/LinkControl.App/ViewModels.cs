@@ -167,6 +167,47 @@ public sealed class CoolRowVm : Observable
     public bool IsSelected { get => _selected; set => Set(ref _selected, value); }
 }
 
+/// <summary>
+/// A Lighting screen row: "All devices" (the shared lighting every device without its own uses) or one device.
+/// The same objects back the list on the left and the device preview tiles.
+/// </summary>
+public sealed class LightRowVm : Observable
+{
+    private string _detail = "";
+    private Brush _detailBrush = Theme.Muted;
+    private IReadOnlyList<Brush> _swatches = [];
+    private bool _selected;
+
+    public LightRowVm(Target target, DeviceVm? device = null)
+    {
+        Target = target;
+        Device = device;
+        if (device is null) return;
+        (PreviewWidth, PreviewHeight) = device.Kind switch
+        {
+            LinkKind.Fan or LinkKind.AioPump or LinkKind.Pump => (104.0, 104.0),
+            LinkKind.Memory => (44.0, 120.0),
+            _ => (130.0, Math.Clamp(16.0 * Math.Ceiling(device.LedCount / 12.0) + 14, 30, 120)),
+        };
+    }
+
+    public Target Target { get; }
+    public DeviceVm? Device { get; }
+    public string Key => Device?.Serial ?? "all";
+    public bool IsGroup => Device is null;
+    public string Section => Device?.Group ?? "";
+    public int SectionOrder => Device?.GroupOrder ?? -1;
+    public string Title => Device?.Name ?? "All devices";
+    public double PreviewWidth { get; } = 104;
+    public double PreviewHeight { get; } = 104;
+    public string Detail { get => _detail; set => Set(ref _detail, value); }
+    /// <summary>Accent when a device has its own lighting.</summary>
+    public Brush DetailBrush { get => _detailBrush; set => Set(ref _detailBrush, value); }
+    /// <summary>The group row's colours (in place of a device's live LEDs).</summary>
+    public IReadOnlyList<Brush> Swatches { get => _swatches; set => Set(ref _swatches, value); }
+    public bool IsSelected { get => _selected; set => Set(ref _selected, value); }
+}
+
 public sealed class ColorVm : Observable
 {
     private string _hex;

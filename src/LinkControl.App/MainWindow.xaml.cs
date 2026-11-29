@@ -43,7 +43,11 @@ public partial class MainWindow : Window
         DevPsuRow.DataContext = _psuRow;
         OtherDeviceList.ItemsSource = new System.Windows.Data.ListCollectionView(_devices) { Filter = o => o is DeviceVm { IsOther: true } };
         // Preview only devices with LEDs (Commander PRO fan headers, RX fans without RGB, ...).
-        LightPreview.ItemsSource = new System.Windows.Data.ListCollectionView(_devices) { Filter = o => o is DeviceVm { LedCount: > 0 } };
+        var lightView = new System.Windows.Data.ListCollectionView(_lightRows);
+        lightView.GroupDescriptions.Add(new System.Windows.Data.PropertyGroupDescription(nameof(LightRowVm.Section)));
+        LightList.ItemsSource = lightView;
+        LightPreview.ItemsSource = _lightRows;
+        LightAllRow.Content = _lightAll;
         LightColors.ItemsSource = _colors;
         var coolView = new System.Windows.Data.ListCollectionView(_coolRows);
         coolView.GroupDescriptions.Add(new System.Windows.Data.PropertyGroupDescription(nameof(CoolRowVm.Section)));
@@ -53,7 +57,12 @@ public partial class MainWindow : Window
         _saveTimer.Tick += (_, _) => { _saveTimer.Stop(); _app.ProfileEdited(); };
 
         CoolSource.ItemsSource = Enum.GetValues<SensorSource>();
-        LightEffect.ItemsSource = Enum.GetValues<LightingEffect>();
+        foreach (var fx in EffectOrder)
+        {
+            var chip = new RadioButton { Style = (Style)FindResource("Chip"), GroupName = "LightEffect", Content = DisplayNames.Of(fx), Tag = fx };
+            chip.Checked += LightEffect_Checked;
+            LightEffects.Children.Add(chip);
+        }
         LightSource.ItemsSource = Enum.GetValues<SensorSource>();
         PsuCurveSource.ItemsSource = Enum.GetValues<SensorSource>().Where(s => s != SensorSource.Custom).ToList();
 
@@ -193,6 +202,7 @@ public partial class MainWindow : Window
 
         _lastSnapshot = s;
         RenderCooling(s);
+        RenderLightRows();
         PsuCurve.SetLive(ResolveTemp(_app.ActiveProfile.Psu.Curve.Source, null, s));
 
         RenderPsu(s, rated);
@@ -603,16 +613,8 @@ public partial class MainWindow : Window
     {
         static bool Speed(DeviceState d) => d.Kind is Core.Devices.Link.LinkKind.Fan or Core.Devices.Link.LinkKind.AioPump or Core.Devices.Link.LinkKind.Pump;
 
-        static string Label(DeviceState d) => d.Parent == "iCUE LINK" ? $"{d.Name} (ch {d.Channel})" : $"{d.Parent} · {d.Name}";
         RebuildCoolRows(devices.Where(Speed).ToList());
-        var light = new List<Target> { new("All devices", "all") };
-        light.AddRange(devices.Where(d => d.LedCount > 0).Select(d => new Target(Label(d), "device", d.Serial)));
-
-        var prevLight = LightTarget.SelectedItem as Target;
-        _loading = true;
-        LightTarget.ItemsSource = light;
-        LightTarget.SelectedItem = light.FirstOrDefault(t => t == prevLight) ?? light[0];
-        _loading = false;
+        RebuildLightRows();
         LoadCoolingUi();
         LoadLightingUi();
         LoadPsuUi();
@@ -860,7 +862,7 @@ public partial class MainWindow : Window
     private LightingSettings? CurrentLighting()
     {
         var p = _app.ActiveProfile;
-        return LightTarget.SelectedItem switch
+        return LightSelected switch
         {
             Target { Kind: "all" } => p.Lighting,
             Target { Kind: "device", Serial: { } s } => p.LightingOverrides.GetValueOrDefault(s),
@@ -871,7 +873,7 @@ public partial class MainWindow : Window
     private void LoadLightingUi()
     {
         _loading = true;
-        var t = LightTarget.SelectedItem as Target;
+        var t = LightSelected;
         bool isDevice = t?.Kind == "device";
         LightOverride.Visibility = isDevice ? Visibility.Visible : Visibility.Collapsed;
         LightOverride.IsChecked = isDevice && _app.ActiveProfile.LightingOverrides.ContainsKey(t!.Serial!);
@@ -888,7 +890,7 @@ public partial class MainWindow : Window
         ColorWheel.IsEnabled = editable;
         s ??= _app.ActiveProfile.Lighting;
 
-        LightEffect.SelectedItem = s.Effect;
+        foreach (RadioButton chip in LightEffects.Children) chip.IsChecked = (LightingEffect)chip.Tag == s.Effect;
         _colors.Clear();
         foreach (var c in s.Colors) _colors.Add(new ColorVm(c));
         _colorSlot = Math.Clamp(_colorSlot, 0, Math.Max(0, _colors.Count - 1));
@@ -901,7 +903,16 @@ public partial class MainWindow : Window
         UpdateLightReadouts(s);
         UpdateLightVisibility(s);
         SelectSlot(_colorSlot);
+        var row = SelectedLightRow;
+        LightEditTitle.Text = row.Title;
+        int n = _lightRows.Count;
+        LightEditSub.Text = !isDevice
+            ? $"Used by every device that doesn't have its own lighting ({n} connected)."
+            : LightOverride.IsChecked == true
+                ? $"{row.Device?.ChannelText} · has its own lighting in this profile."
+                : $"{row.Device?.ChannelText} · follows All devices. Turn on separate lighting to give it its own.";
         _loading = false;
+        RenderLightRows();
     }
 
     private void UpdateLightReadouts(LightingSettings s)
@@ -913,10 +924,52 @@ public partial class MainWindow : Window
         LightRangeLabel.Text = $"Range: {s.TempLow:0} °C → {s.TempHigh:0} °C (first → last color)";
     }
 
+    /// <summary>Effect buttons, roughly from simplest to busiest; Off last.</summary>
+    private static readonly LightingEffect[] EffectOrder =
+    [
+        LightingEffect.Static, LightingEffect.Breathing, LightingEffect.ColorShift, LightingEffect.ColorWave,
+        LightingEffect.Spinner, LightingEffect.Marquee, LightingEffect.Rainbow, LightingEffect.RainbowWave,
+        LightingEffect.Temperature, LightingEffect.Off,
+    ];
+
+    private static bool UsesSpeed(LightingEffect e) => e is not (LightingEffect.Off or LightingEffect.Static or LightingEffect.Temperature);
+
+    /// <summary>One line under the effect buttons saying what the colours do in this effect.</summary>
+    private static string EffectHint(LightingEffect e) => e switch
+    {
+        LightingEffect.Static => "One color, or a gradient across each device when you add more.",
+        LightingEffect.Breathing => "Fades in and out, one color after another.",
+        LightingEffect.ColorShift => "Blends smoothly from each color to the next.",
+        LightingEffect.ColorWave => "Your colors flow along the whole chain of devices.",
+        LightingEffect.Spinner => "First color spins around each device; the second is a dim background.",
+        LightingEffect.Marquee => "The first two colors chase each other around each device.",
+        LightingEffect.Rainbow => "Every color cycling on each device. Doesn't use your colors.",
+        LightingEffect.RainbowWave => "A rainbow flowing along the whole chain of devices. Doesn't use your colors.",
+        LightingEffect.Temperature => "First color when cool, last color when hot, blending in between.",
+        _ => "",
+    };
+
     private void UpdateLightVisibility(LightingSettings s)
     {
-        LightTempPanel.Visibility = s.Effect == LightingEffect.Temperature ? Visibility.Visible : Visibility.Collapsed;
-        LightCustomSensor.Visibility = s.Source == SensorSource.Custom ? Visibility.Visible : Visibility.Collapsed;
+        static Visibility Show(bool b) => b ? Visibility.Visible : Visibility.Collapsed;
+        bool off = s.Effect == LightingEffect.Off;
+        LightTempPanel.Visibility = Show(s.Effect == LightingEffect.Temperature);
+        LightCustomSensor.Visibility = Show(s.Source == SensorSource.Custom);
+        LightColorPanel.Visibility = Show(UsesColors(s.Effect));
+        LightSpeedPanel.Visibility = Show(UsesSpeed(s.Effect));
+        LightBrightPanel.Visibility = Show(!off);
+        LightOffText.Visibility = Show(off);
+        LightEffectHint.Text = EffectHint(s.Effect);
+        LightEffectHint.Visibility = Show(LightEffectHint.Text.Length > 0);
+    }
+
+    private void LightEffect_Checked(object sender, RoutedEventArgs e)
+    {
+        if (_loading || CurrentLighting() is not { } s || ((FrameworkElement)sender).Tag is not LightingEffect fx) return;
+        s.Effect = fx;
+        UpdateLightVisibility(s);
+        RenderLightRows();
+        Edited();
     }
 
     private void SelectSlot(int index)
@@ -948,7 +1001,64 @@ public partial class MainWindow : Window
         if (((Button)sender).Tag is ColorVm c) SelectSlot(_colors.IndexOf(c));
     }
 
-    private void LightTarget_SelectionChanged(object sender, SelectionChangedEventArgs e) { if (!_loading) LoadLightingUi(); }
+    private readonly ObservableCollection<LightRowVm> _lightRows = [];
+    private readonly LightRowVm _lightAll = new(new("All devices", "all")) { IsSelected = true };
+    private string _lightSelKey = "all";
+    private LightRowVm SelectedLightRow => _lightRows.FirstOrDefault(r => r.IsSelected) ?? _lightAll;
+    private Target LightSelected => SelectedLightRow.Target;
+
+    /// <summary>One row per device with LEDs, in Home's section order (Fans, Memory, AIO Cooler, others).</summary>
+    private void RebuildLightRows()
+    {
+        _lightRows.Clear();
+        foreach (var d in _devices.Where(d => d.LedCount > 0).OrderBy(d => d.GroupOrder))
+            _lightRows.Add(new LightRowVm(new(d.Name, "device", d.Serial), d));
+        var sel = _lightRows.FirstOrDefault(r => r.Key == _lightSelKey);
+        _lightAll.IsSelected = sel is null;
+        if (sel is not null) sel.IsSelected = true;
+        _lightSelKey = sel?.Key ?? "all";
+    }
+
+    private void LightRow_Click(object sender, RoutedEventArgs e)
+    {
+        if (((FrameworkElement)sender).DataContext is not LightRowVm row) return;
+        _lightAll.IsSelected = row == _lightAll;
+        foreach (var r in _lightRows) r.IsSelected = r == row;
+        _lightSelKey = row.Key;
+        LoadLightingUi();
+    }
+
+    private static bool UsesColors(LightingEffect e) => e is not (LightingEffect.Off or LightingEffect.Rainbow or LightingEffect.RainbowWave);
+
+    private static string LightSummary(LightingSettings l) => l.Effect switch
+    {
+        LightingEffect.Off => "Off",
+        LightingEffect.Rainbow or LightingEffect.RainbowWave => DisplayNames.Of(l.Effect),
+        LightingEffect.Temperature => $"Temperature · {(l.Source == SensorSource.CpuGpuMax ? "CPU/GPU" : DisplayNames.Of(l.Source))}",
+        _ => $"{DisplayNames.Of(l.Effect)} · {l.Colors.Count} color{(l.Colors.Count == 1 ? "" : "s")}",
+    };
+
+    /// <summary>What each Lighting row says it's set to. Cheap enough to run on every snapshot.</summary>
+    private void RenderLightRows()
+    {
+        var p = _app.ActiveProfile;
+        int own = _lightRows.Count(r => p.LightingOverrides.ContainsKey(r.Key));
+        _lightAll.Detail = LightSummary(p.Lighting) + (own > 0 ? $" · {own} with own lighting" : "");
+        var swatchKey = UsesColors(p.Lighting.Effect) ? string.Join(",", p.Lighting.Colors) : "";
+        if (swatchKey != _lightSwatchKey)
+        {
+            _lightSwatchKey = swatchKey;
+            _lightAll.Swatches = swatchKey.Length == 0 ? [] : p.Lighting.Colors.Select(c => BrushOf(Rgb.Parse(c))).ToList();
+        }
+        foreach (var r in _lightRows)
+        {
+            bool has = p.LightingOverrides.TryGetValue(r.Key, out var o);
+            r.Detail = $"{r.Device!.ChannelText} · {(has ? "own: " + LightSummary(o!) : "same as all devices")}";
+            r.DetailBrush = has ? Theme.Cyan : Theme.Muted;
+        }
+    }
+
+    private string _lightSwatchKey = "\0";
 
     private void LedCount_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
     {
@@ -958,7 +1068,7 @@ public partial class MainWindow : Window
     // Saved when the drag or key press ends, so the device list isn't rebuilt on every step.
     private void LedCount_Commit(object sender, RoutedEventArgs e)
     {
-        if (_loading || LightTarget.SelectedItem is not Target { Kind: "device", Serial: { } id }) return;
+        if (_loading || LightSelected is not { Kind: "device", Serial: { } id }) return;
         int n = (int)LedCountSlider.Value;
         if (_app.Settings.ArgbLedCounts.TryGetValue(id, out var old) && old == n) return;
         _app.Settings.ArgbLedCounts[id] = n;
@@ -967,7 +1077,7 @@ public partial class MainWindow : Window
 
     private void LightOverride_Changed(object sender, RoutedEventArgs e)
     {
-        if (_loading || LightTarget.SelectedItem is not Target { Kind: "device", Serial: { } serial }) return;
+        if (_loading || LightSelected is not { Kind: "device", Serial: { } serial }) return;
         var p = _app.ActiveProfile;
         if (LightOverride.IsChecked == true)
         {
@@ -986,7 +1096,6 @@ public partial class MainWindow : Window
     private void LightField_Changed(object sender, SelectionChangedEventArgs e)
     {
         if (_loading || CurrentLighting() is not { } s) return;
-        if (LightEffect.SelectedItem is LightingEffect fx) s.Effect = fx;
         if (LightSource.SelectedItem is SensorSource src) s.Source = src;
         if (LightCustomSensor.SelectedItem is SensorOption o) s.CustomSensorId = o.Id;
         UpdateLightVisibility(s);
