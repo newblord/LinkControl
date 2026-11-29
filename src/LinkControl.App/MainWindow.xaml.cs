@@ -1,4 +1,4 @@
-﻿using System.Collections.ObjectModel;
+using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Text.RegularExpressions;
@@ -681,13 +681,10 @@ public partial class MainWindow : Window
         CheckUpdateBtn.IsEnabled = _app.Update is not (UpdateState.Checking or UpdateState.Downloading or UpdateState.Installing);
     }
 
-    /// <summary>The log card on Settings is closed until opened.</summary>
-    private void ToggleLog_Click(object sender, RoutedEventArgs e)
+    /// <summary>Lines added while Settings wasn't showing can't scroll it; jump to the newest when it appears.</summary>
+    private void LogBox_IsVisibleChanged(object sender, DependencyPropertyChangedEventArgs e)
     {
-        bool open = LogBox.Visibility != Visibility.Visible;
-        LogBox.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
-        LogChevron.Text = open ? "\uE70D" : "\uE76C";
-        if (open) LogBox.ScrollToEnd();
+        if (LogBox.IsVisible) Dispatcher.BeginInvoke(LogBox.ScrollToEnd, System.Windows.Threading.DispatcherPriority.Loaded);
     }
 
     private void CopyLog_Click(object sender, RoutedEventArgs e)
@@ -970,19 +967,21 @@ public partial class MainWindow : Window
     private void RebuildCoolRows(List<DeviceState> devices)
     {
         static bool IsPump(DeviceState d) => d.Kind is Core.Devices.Link.LinkKind.AioPump or Core.Devices.Link.LinkKind.Pump;
-        static string Where(DeviceState d) => d.Parent == "iCUE LINK" ? $"Channel {d.Channel}" : d.Parent;
+        // A renamed device still says what it is.
+        static string Where(DeviceState d) => (d.IsRenamed ? d.Model.Replace("iCUE LINK ", "") + " · " : "")
+                                              + (d.Parent == "iCUE LINK" ? $"Channel {d.Channel}" : d.Parent);
         var fans = devices.Where(d => !IsPump(d)).ToList();
         var pumps = devices.Where(IsPump).ToList();
         string pumpSection = pumps.Count > 0 && pumps.All(d => d.Kind == Core.Devices.Link.LinkKind.AioPump) ? "AIO Cooler" : "Pumps";
 
         _coolRows.Clear();
         _coolRows.Add(new CoolRowVm(new("All fans", "fans"), "Fans", "All fans"));
-        foreach (var d in fans) _coolRows.Add(new CoolRowVm(new(d.Name, "device", d.Serial), "Fans", d.Name, Where(d)));
+        foreach (var d in fans) _coolRows.Add(new CoolRowVm(new(d.Name, "device", d.Serial), "Fans", d.Name, Where(d), d.Model));
         // A system without a pump doesn't need the pump settings; they're still shown when nothing is connected.
         if (pumps.Count > 0 || devices.Count == 0)
         {
             _coolRows.Add(new CoolRowVm(new("All pumps", "pumps", IsPump: true), pumpSection, "All pumps"));
-            foreach (var d in pumps) _coolRows.Add(new CoolRowVm(new(d.Name, "device", d.Serial, true), pumpSection, d.Name, Where(d)));
+            foreach (var d in pumps) _coolRows.Add(new CoolRowVm(new(d.Name, "device", d.Serial, true), pumpSection, d.Name, Where(d), d.Model));
         }
         var sel = _coolRows.FirstOrDefault(r => CoolKey(r.Target) == _coolSelKey) ?? _coolRows[0];
         sel.IsSelected = true;
@@ -1284,6 +1283,23 @@ public partial class MainWindow : Window
         _lightSelKey = sel?.Key ?? "all";
     }
 
+    /// <summary>
+    /// A preview section's sideways scroller: Shift + wheel scrolls it; the plain wheel goes on to the page so
+    /// scrolling down past a section still works.
+    /// </summary>
+    private void PreviewRow_PreviewMouseWheel(object sender, MouseWheelEventArgs e)
+    {
+        if (sender is not ScrollViewer sv) return;
+        e.Handled = true;
+        if (Keyboard.Modifiers.HasFlag(ModifierKeys.Shift))
+        {
+            sv.ScrollToHorizontalOffset(sv.HorizontalOffset - e.Delta);
+            return;
+        }
+        var parent = VisualTreeHelper.GetParent(sv) as UIElement;
+        parent?.RaiseEvent(new MouseWheelEventArgs(e.MouseDevice, e.Timestamp, e.Delta) { RoutedEvent = MouseWheelEvent, Source = sv });
+    }
+
     private void LightRow_Click(object sender, RoutedEventArgs e)
     {
         if (((FrameworkElement)sender).DataContext is not LightRowVm row) return;
@@ -1318,7 +1334,10 @@ public partial class MainWindow : Window
         foreach (var r in _lightRows)
         {
             bool has = p.LightingOverrides.TryGetValue(r.Key, out var o);
-            r.Detail = $"{r.Device!.ChannelText} · {(has ? "own: " + LightSummary(o!) : "same as all devices")}";
+            // A renamed device still says what it is.
+            var dev = r.Device!;
+            var what = dev.Name != dev.ModelName ? dev.ModelName.Replace("iCUE LINK ", "") + " · " : "";
+            r.Detail = $"{what}{dev.ChannelText} · {(has ? "own: " + LightSummary(o!) : "same as all devices")}";
             r.DetailBrush = has ? Theme.Cyan : Theme.Muted;
         }
     }

@@ -5,6 +5,6 @@
     to the next free one (0.2.0, 0.2.1, ...).
   -->
   <PropertyGroup>
-    <Version>0.2.0</Version>
+    <Version>1.0.0</Version>
   </PropertyGroup>
 </Project>

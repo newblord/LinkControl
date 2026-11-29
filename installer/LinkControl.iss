@@ -1,6 +1,6 @@
 ; LinkControl installer (Inno Setup 6)
 ;
-; Build:  iscc /DAppVersion=0.2.0 /DSourceDir=<publish folder> installer\LinkControl.iss
+; Build:  iscc /DAppVersion=1.0.0 /DSourceDir=<publish folder> installer\LinkControl.iss
 ; The GitHub Actions release workflow (.github/workflows/release.yml) does this on every push to main.
 
 #ifndef AppVersion

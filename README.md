@@ -207,7 +207,7 @@ tools/MakeIcon.cs        draws the app icon (dotnet run tools/MakeIcon.cs regene
 that only touch Markdown docs, and you can also run it from the Actions tab. It:
 
 1. runs the unit tests
-2. publishes `LinkControl.exe` and `linkctl.exe` self-contained for win-x64, versioned from `Directory.Build.props` (`0.2.0`; if that tag already exists, the next free patch number such as `0.2.1`)
+2. publishes `LinkControl.exe` and `linkctl.exe` self-contained for win-x64, versioned from `Directory.Build.props` (`1.0.0`; if that tag already exists, the next free patch number such as `1.0.1`)
 3. builds the installer from [`installer/LinkControl.iss`](installer/LinkControl.iss) with Inno Setup 6
 4. creates a GitHub Release tagged `v<version>` with the installer, `SHA256SUMS.txt`, and notes listing every commit since the previous release (its title plus the bullet points in its message, written by [`.github/scripts/release-notes.ps1`](.github/scripts/release-notes.ps1))
 
@@ -215,7 +215,7 @@ To build the installer locally, install [Inno Setup 6](https://jrsoftware.org/is
 then run:
 
 ```powershell
-iscc /DAppVersion=0.2.0 /DSourceDir=$PWD\out\publish installer\LinkControl.iss   # output: out\installer
+iscc /DAppVersion=1.0.0 /DSourceDir=$PWD\out\publish installer\LinkControl.iss   # output: out\installer
 ```
 
 ## Not implemented yet

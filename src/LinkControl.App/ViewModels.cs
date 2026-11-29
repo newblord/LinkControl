@@ -1,4 +1,4 @@
-﻿using System.ComponentModel;
+using System.ComponentModel;
 using System.Runtime.CompilerServices;
 using System.Windows;
 using System.Windows.Media;
@@ -139,17 +139,20 @@ public sealed class DeviceVm : RenameableVm
 /// A row in the Cooling screen's list: either a group ("All fans" / "All pumps", whose settings every device
 /// without its own uses) or one fan or pump.
 /// </summary>
-public sealed class CoolRowVm : Observable
+public sealed class CoolRowVm : RenameableVm
 {
-    private string _title, _detail = "", _duty = "", _rpm = "";
+    private string _detail = "", _duty = "", _rpm = "";
     private Brush _detailBrush = Theme.Muted;
     private bool _selected;
 
-    public CoolRowVm(Target target, string section, string title, string? channel = null)
+    /// <param name="model">The device's own name, for a device row (renaming back to it, or to blank, resets).</param>
+    public CoolRowVm(Target target, string section, string title, string? channel = null, string? model = null)
     {
         Target = target;
         Section = section;
-        _title = title;
+        Name = title;
+        NameKey = target.Serial ?? "";
+        ModelName = model ?? title;
         Channel = channel;
     }
 
@@ -158,7 +161,9 @@ public sealed class CoolRowVm : Observable
     public string? Channel { get; }
     public bool IsGroup => Target.Kind != "device";
     public Thickness Indent => IsGroup ? new Thickness(0) : new Thickness(14, 0, 0, 0);
-    public string Title { get => _title; set => Set(ref _title, value); }
+    public string Title => Name;
+    /// <summary>Only devices can be renamed, not the "All fans" / "All pumps" rows.</summary>
+    public Visibility RenameVisibility => IsGroup ? Visibility.Collapsed : Visibility.Visible;
     public string Detail { get => _detail; set => Set(ref _detail, value); }
     /// <summary>Accent when a device has its own settings, so they stand out from ones following the group.</summary>
     public Brush DetailBrush { get => _detailBrush; set => Set(ref _detailBrush, value); }
@@ -198,6 +203,8 @@ public sealed class LightRowVm : Observable
     public string Section => Device?.Group ?? "";
     public int SectionOrder => Device?.GroupOrder ?? -1;
     public string Title => Device?.Name ?? "All devices";
+    public Visibility GroupVisibility => IsGroup ? Visibility.Visible : Visibility.Collapsed;
+    public Visibility DeviceVisibility => IsGroup ? Visibility.Collapsed : Visibility.Visible;
     public double PreviewWidth { get; } = 104;
     public double PreviewHeight { get; } = 104;
     public string Detail { get => _detail; set => Set(ref _detail, value); }
