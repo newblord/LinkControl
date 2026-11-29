@@ -21,7 +21,36 @@ public abstract class Observable : INotifyPropertyChanged
     protected void Raise(string? name) => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
 }
 
-public sealed class DeviceVm : Observable
+/// <summary>A Home screen row the user can rename: the name, plus the inline edit box state.</summary>
+public abstract class RenameableVm : Observable
+{
+    private string _name = "";
+    private string _editText = "";
+    private bool _isEditing;
+
+    /// <summary>Key in <c>AppSettings.DeviceNames</c>.</summary>
+    public string NameKey { get; protected init; } = "";
+    /// <summary>The name the device reports; renaming back to it (or to blank) removes the custom name.</summary>
+    public string ModelName { get; protected set; } = "";
+    public string Name { get => _name; set => Set(ref _name, value); }
+    public string EditText { get => _editText; set => Set(ref _editText, value); }
+    public bool IsEditing
+    {
+        get => _isEditing;
+        set { Set(ref _isEditing, value); Raise(nameof(NameVisibility)); Raise(nameof(EditVisibility)); }
+    }
+    public Visibility NameVisibility => IsEditing ? Visibility.Collapsed : Visibility.Visible;
+    public Visibility EditVisibility => IsEditing ? Visibility.Visible : Visibility.Collapsed;
+}
+
+/// <summary>The power supply row (its readings are set directly on the row's controls).</summary>
+public sealed class PsuRowVm : RenameableVm
+{
+    public PsuRowVm() => NameKey = LinkControl.Core.Profiles.AppSettings.PsuNameKey;
+    public void Update(string name, string model) { ModelName = model; if (!IsEditing) Name = name; }
+}
+
+public sealed class DeviceVm : RenameableVm
 {
     private string _rpm = "–", _temp = "–", _duty = "";
     private double _dutyValue;
@@ -33,6 +62,8 @@ public sealed class DeviceVm : Observable
         Channel = s.Channel;
         Serial = s.Serial;
         Name = s.Name;
+        NameKey = s.Serial;
+        ModelName = s.Model;
         Kind = s.Kind;
         LedCount = s.LedCount;
         HasSpeed = s.Kind is LinkKind.Fan or LinkKind.AioPump or LinkKind.Pump;
@@ -42,13 +73,22 @@ public sealed class DeviceVm : Observable
         ChannelText = link ? $"Channel {s.Channel}" : s.Parent;
         Sub = link ? $"Channel {s.Channel} · {s.LedCount} LEDs · {s.Serial}"
             : s.Kind is LinkKind.LedStrip or LinkKind.Memory ? $"{s.Parent} · {s.LedCount} LEDs" : s.Parent;
+        // A renamed device still says what it is.
+        if (s.IsRenamed) Sub = $"{(link ? s.Model.Replace("iCUE LINK ", "") : s.Model)} · {Sub}";
         RingBrush = IsPump ? Theme.Green : Theme.Cyan;
+        (Group, GroupOrder) = s.Kind switch
+        {
+            LinkKind.Fan => ("Fans", 0),
+            LinkKind.Memory => ("Memory", 1),
+            LinkKind.AioPump => ("AIO Cooler", 2),
+            _ => ("Other devices", 9),
+        };
+        SpeedVisibility = HasSpeed ? Visibility.Visible : Visibility.Hidden;
         Update(s);
     }
 
     public byte Channel { get; }
     public string Serial { get; }
-    public string Name { get; }
     public string ShortName { get; }
     public string ChannelText { get; }
     public LinkKind Kind { get; }
@@ -56,6 +96,11 @@ public sealed class DeviceVm : Observable
     public bool HasSpeed { get; }
     public bool IsPump { get; }
     public string Sub { get; }
+    /// <summary>Home screen section: Fans, Memory, AIO Cooler, or Other devices (listed after the power supply).</summary>
+    public string Group { get; }
+    public int GroupOrder { get; }
+    public bool IsOther => GroupOrder == 9;
+    public Visibility SpeedVisibility { get; }
     public Brush RingBrush { get; }
     public int? RpmValue { get; private set; }
     public string Rpm { get => _rpm; private set => Set(ref _rpm, value); }

@@ -223,7 +223,18 @@ iscc /DAppVersion=0.2.0 /DSourceDir=$PWD\out\publish installer\LinkControl.iss  
 - Hydro v2 / Hydro Series AIOs (H80i v2, H100i v2, H115i; Asetek USB, not HID)
 - Keyboards, mice and headsets
 - Code signing for the installer
-- Firmware updates (use iCUE for those)
+- Firmware updates (see [Device firmware](#device-firmware))
+
+## Device firmware
+
+LinkControl shows each device's firmware version (**Settings → Devices**, and `linkctl controllers`) but doesn't update firmware. Corsair doesn't
+document how updates work, the firmware files are Corsair's and come from their servers, and a failed update can leave a
+hub or pump unable to start. To update firmware:
+
+1. Exit LinkControl from the tray.
+2. Start iCUE (set CorsairService and CorsairDeviceControlService back to Automatic if you changed them) and let it update
+   your devices.
+3. Quit iCUE, set the two services to Manual again, and start LinkControl.
 
 ## Updates
 

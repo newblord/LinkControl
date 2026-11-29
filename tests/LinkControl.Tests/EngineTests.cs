@@ -39,4 +39,21 @@ public class EngineTests
         engine.ApplySettings(settings);
         Assert.True(SpinWait.SpinUntil(() => engine.Latest?.Devices.Single(d => d.Serial == "SIM-ADAPTER-01").LedCount == 0, 5000));
     }
+
+    [Fact]
+    public void Renamed_devices_keep_their_model_name_and_can_be_reset()
+    {
+        var settings = new AppSettings { DeviceNames = { ["SIM-AIO-0001"] = "  Loop pump  " } };
+        using var engine = new ControlEngine(Defaults.BuiltIn().First(), settings, demo: true);
+        engine.Start();
+        Assert.True(SpinWait.SpinUntil(() => engine.Latest?.Devices.Any(d => d.Serial == "SIM-AIO-0001") == true, 15000));
+        var aio = engine.Latest!.Devices.Single(d => d.Serial == "SIM-AIO-0001");
+        Assert.Equal("Loop pump", aio.Name);
+        Assert.True(aio.IsRenamed);
+        Assert.StartsWith("iCUE LINK", aio.Model);
+
+        settings.DeviceNames.Clear();
+        engine.ApplySettings(settings);
+        Assert.True(SpinWait.SpinUntil(() => engine.Latest?.Devices.Single(d => d.Serial == "SIM-AIO-0001").IsRenamed == false, 5000));
+    }
 }

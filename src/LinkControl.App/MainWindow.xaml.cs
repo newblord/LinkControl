@@ -24,6 +24,7 @@ public partial class MainWindow : Window
     private readonly List<Rgb> _wheel = [];
     private bool _loading;
     private string _deviceKey = "";
+    private readonly PsuRowVm _psuRow = new();
     private string _sensorKey = "";
     private int _colorSlot;
     private EngineSnapshot? _snap;
@@ -34,7 +35,13 @@ public partial class MainWindow : Window
         // Control events (e.g. Slider.ValueChanged) fire during XAML load; ignore them until we're built.
         _loading = true;
         InitializeComponent();
-        DeviceList.ItemsSource = _devices;
+        // Home: Fans, Memory and AIO Cooler sections, then the power supply, then anything else.
+        var grouped = new System.Windows.Data.ListCollectionView(_devices) { Filter = o => o is DeviceVm { IsOther: false } };
+        grouped.SortDescriptions.Add(new System.ComponentModel.SortDescription(nameof(DeviceVm.GroupOrder), System.ComponentModel.ListSortDirection.Ascending));
+        grouped.GroupDescriptions.Add(new System.Windows.Data.PropertyGroupDescription(nameof(DeviceVm.Group)));
+        DeviceList.ItemsSource = grouped;
+        DevPsuRow.DataContext = _psuRow;
+        OtherDeviceList.ItemsSource = new System.Windows.Data.ListCollectionView(_devices) { Filter = o => o is DeviceVm { IsOther: true } };
         // Preview only devices with LEDs (Commander PRO fan headers, RX fans without RGB, ...).
         LightPreview.ItemsSource = new System.Windows.Data.ListCollectionView(_devices) { Filter = o => o is DeviceVm { LedCount: > 0 } };
         LightColors.ItemsSource = _colors;
@@ -125,12 +132,9 @@ public partial class MainWindow : Window
 
         FailSafeBanner.Visibility = s.FailSafe ? Visibility.Visible : Visibility.Collapsed;
         FailSafeText.Text = $"Fail-safe active: {s.FailSafeReason}";
-        DashProfileText.Text = s.ProfileName;
-        DashStateText.Text = s.FailSafe ? "Fail-safe active" : s.AnyCoolingConnected ? "All systems normal" : "Waiting for hardware";
-        DashStateText.Foreground = s.FailSafe ? Theme.Red : s.AnyCoolingConnected ? Theme.Green : Theme.Amber;
 
         // --- Devices (update in place to keep the UI calm)
-        var key = string.Join(",", s.Devices.Select(d => $"{d.Serial}/{d.LedCount}"));
+        var key = string.Join(",", s.Devices.Select(d => $"{d.Serial}/{d.LedCount}/{d.Name}"));
         if (key != _deviceKey)
         {
             _deviceKey = key;
@@ -140,6 +144,7 @@ public partial class MainWindow : Window
         }
         else for (int i = 0; i < s.Devices.Count; i++) _devices[i].Update(s.Devices[i]);
         NoDevicesText.Visibility = s.AnyCoolingConnected ? Visibility.Collapsed : Visibility.Visible;
+        OtherDevicesHeader.Visibility = _devices.Any(d => d.IsOther) ? Visibility.Visible : Visibility.Collapsed;
 
         // PSU row: connected over its own USB cable, so it isn't part of s.Devices.
         if (s.Psu is { } ps)
@@ -148,8 +153,8 @@ public partial class MainWindow : Window
             double load = rated > 0 ? ps.OutputWatts / rated * 100 : 0;
             DevPsuRing.Value = Math.Clamp(load, 0, 100);
             DevPsuRing.Text = $"{load:0}%";
-            DevPsuName.Text = s.PsuName ?? "Power supply";
-            DevPsuSub.Text = $"USB · {rated:0} W · fan {(ps.FanSoftwareMode ? "software" : "hardware")} control";
+            _psuRow.Update(s.PsuName ?? "Power supply", s.PsuModel ?? s.PsuName ?? "Power supply");
+            DevPsuSub.Text = (_psuRow.Name != _psuRow.ModelName ? $"{_psuRow.ModelName} · " : "") + $"USB · {rated:0} W · fan {(ps.FanSoftwareMode ? "software" : "hardware")} control";
             DevPsuRpm.Text = ps.FanRpm > 0 ? $"{ps.FanRpm:N0} rpm" : "stopped";
             DevPsuTemp.Text = $"{ps.CaseTempC:0.0} °C";
             DevPsuPower.Text = ps.InputWatts is { } win ? $"{ps.OutputWatts:0} W out · {win:0} W from wall" : $"{ps.OutputWatts:0} W out";
@@ -160,10 +165,6 @@ public partial class MainWindow : Window
         var pumps = _devices.Where(d => d.IsPump).ToList();
         double fanDuty = fans.Count > 0 ? fans.Average(d => d.DutyValue) : 0;
         double pumpDuty = pumps.Count > 0 ? pumps.Average(d => d.DutyValue) : 0;
-        FanMeter.Value = fanDuty;
-        PumpMeter.Value = pumpDuty;
-        FanText.Text = fans.Count > 0 ? $"{fans.Count} fans · {fanDuty:0}% · {fans.Where(f => f.RpmValue is not null).Select(f => f.RpmValue!.Value).DefaultIfEmpty().Average():N0} rpm" : "no fans";
-        PumpText.Text = pumps.Count > 0 ? $"{pumpDuty:0}% · {pumps[0].Rpm}" : "no pump";
 
         // --- Cooling ring
         CoolRing.Value = fanDuty;
@@ -511,12 +512,6 @@ public partial class MainWindow : Window
 
     private void RefreshProfileLists()
     {
-        _loading = true;
-        HeaderProfileCombo.ItemsSource = null;
-        HeaderProfileCombo.ItemsSource = _app.Profiles;
-        HeaderProfileCombo.SelectedItem = _app.ActiveProfile;
-        _loading = false;
-
         var palette = new Brush[] { Theme.Cyan, Theme.Green, Theme.Amber };
         ProfileRing.Segments = _app.Profiles.Select((p, i) => new RingSegment(palette[i % palette.Length], p.Name)).ToList();
         ProfileRing.SelectedIndex = _app.Profiles.IndexOf(_app.ActiveProfile);
@@ -550,12 +545,6 @@ public partial class MainWindow : Window
             CoolingMode.Max => ("Max", "100% always"),
             _ => ("Curve", $"follows {c.Source} · {c.Points.Count} points"),
         };
-    }
-
-    private void HeaderProfileCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
-    {
-        if (_loading || HeaderProfileCombo.SelectedItem is not Profile p || p == _app.ActiveProfile) return;
-        _app.SetActiveProfile(p);
     }
 
     private void ProfileNew_Click(object sender, RoutedEventArgs e)
@@ -1060,4 +1049,45 @@ public partial class MainWindow : Window
         _saveTimer.Stop();
         _saveTimer.Start();
     }
+    // ---------------------------------------------------------------- renaming devices (Home)
+
+    private void RenameDevice_Click(object sender, RoutedEventArgs e)
+    {
+        if ((sender as FrameworkElement)?.DataContext is not RenameableVm vm) return;
+        vm.EditText = vm.Name;
+        vm.IsEditing = true;
+    }
+
+    private void RenameBox_IsVisibleChanged(object sender, DependencyPropertyChangedEventArgs e)
+    {
+        if (sender is TextBox box && box.IsVisible)
+            Dispatcher.BeginInvoke(() => { box.Focus(); box.SelectAll(); }, System.Windows.Threading.DispatcherPriority.Input);
+    }
+
+    private void RenameBox_KeyDown(object sender, KeyEventArgs e)
+    {
+        if ((sender as FrameworkElement)?.DataContext is not RenameableVm vm) return;
+        if (e.Key == Key.Enter) { CommitRename(vm); e.Handled = true; }
+        else if (e.Key == Key.Escape) { vm.IsEditing = false; Keyboard.ClearFocus(); e.Handled = true; }
+    }
+
+    private void RenameBox_LostFocus(object sender, RoutedEventArgs e)
+    {
+        if ((sender as FrameworkElement)?.DataContext is RenameableVm { IsEditing: true } vm) CommitRename(vm);
+    }
+
+    private void CommitRename(RenameableVm vm)
+    {
+        vm.IsEditing = false;
+        Keyboard.ClearFocus();   // don't let focus land on (and scroll to) the list
+        var name = vm.EditText.Trim();
+        bool reset = name.Length == 0 || name == vm.ModelName;   // back to the device's own name
+        var names = _app.Settings.DeviceNames;
+        var current = names.GetValueOrDefault(vm.NameKey);
+        if (reset ? current is null : current == name) return;
+        if (reset) names.Remove(vm.NameKey); else names[vm.NameKey] = name;
+        vm.Name = reset ? vm.ModelName : name;   // shown at once; the engine confirms on its next update
+        _app.SaveSettings();
+    }
 }
+

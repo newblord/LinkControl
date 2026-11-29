@@ -16,7 +16,13 @@ namespace LinkControl.Core.Engine;
 /// <param name="Parent">The controller the device hangs off ("iCUE LINK" for hub devices).</param>
 public sealed record DeviceState(
     byte Channel, string Serial, string Name, LinkKind Kind, int LedCount,
-    int? Rpm, double? TempC, int Duty, Rgb[] Colors, bool HasTempSensor, string Parent = "iCUE LINK");
+    int? Rpm, double? TempC, int Duty, Rgb[] Colors, bool HasTempSensor, string Parent = "iCUE LINK",
+    string? ModelName = null)
+{
+    /// <summary>Name as the device reports it; differs from <see cref="Name"/> when the user renamed it.</summary>
+    public string Model => ModelName ?? Name;
+    public bool IsRenamed => ModelName is not null && ModelName != Name;
+}
 
 public sealed record ControllerInfo(string Name, string Firmware, string Serial, int Channels, int Probes);
 
@@ -32,7 +38,8 @@ public sealed record EngineSnapshot(
     CpuDetails? Cpu, GpuDetails? Gpu, MemoryDetails? Memory,
     IReadOnlyList<HardwareInfo> Hardware,
     bool PawnIoInstalled,
-    IReadOnlyList<ControllerInfo> Controllers)
+    IReadOnlyList<ControllerInfo> Controllers,
+    string? PsuModel = null)
 {
     /// <summary>Any cooling hardware (LINK hub or another controller) is connected.</summary>
     public bool AnyCoolingConnected => HubConnected || Controllers.Count > 0;
@@ -98,6 +105,7 @@ public sealed class ControlEngine : IDisposable
         _coreLighting = settings.CommanderCoreLighting;
         _rgbMemory = settings.RgbMemory;
         _adapters = new(settings.LinkAdapters);
+        _names = new(settings.DeviceNames);
     }
 
     public event Action<EngineSnapshot>? Updated;
@@ -129,6 +137,7 @@ public sealed class ControlEngine : IDisposable
     public void ApplySettings(AppSettings s)
     {
         _criticalC = s.CriticalCoolantC;
+        _names = new(s.DeviceNames);
         lock (_deviceLock)
         {
             // LED counts apply live to ports the device can't detect.
@@ -598,15 +607,20 @@ public sealed class ControlEngine : IDisposable
         _ => null,
     };
 
+    private Dictionary<string, string> _names = [];
+
+    private string NameFor(string key, string fallback) =>
+        Volatile.Read(ref _names).TryGetValue(key, out var n) && !string.IsNullOrWhiteSpace(n) ? n.Trim() : fallback;
+
     private void Publish(Profile profile, ISystemSensors? sensors, ILinkHub? hub, double? coolant, List<string> fail)
     {
         var colors = Volatile.Read(ref _colors);
         var devices = hub?.Devices.Select(d =>
         {
             var r = _readings.GetValueOrDefault(d.Channel);
-            return new DeviceState(d.Channel, d.Serial, d.Name, d.Model.Kind, d.LedCount, r?.Rpm, r?.TempC,
+            return new DeviceState(d.Channel, d.Serial, NameFor(d.Serial, d.Name), d.Model.Kind, d.LedCount, r?.Rpm, r?.TempC,
                 _duty.GetValueOrDefault(d.Channel), colors.GetValueOrDefault(d.Channel) ?? [],
-                d.Model.HasTemp || r?.TempC is not null);
+                d.Model.HasTemp || r?.TempC is not null, ModelName: d.Name);
         }).ToList() ?? [];
 
         List<ControllerSlot> slots;
@@ -615,21 +629,21 @@ public sealed class ControlEngine : IDisposable
             foreach (var ch in slot.C.Channels)
             {
                 int? rpm = slot.Status?.Rpm.TryGetValue(ch.Id, out var r) == true ? r : null;
-                devices.Add(new DeviceState((byte)ch.Index, ch.Id, ch.Name, ch.Kind, ch.LedCount, rpm, null,
-                    slot.Duty.GetValueOrDefault(ch.Id), slot.Colors.GetValueOrDefault(ch.Id) ?? [], false, slot.C.Name));
+                devices.Add(new DeviceState((byte)ch.Index, ch.Id, NameFor(ch.Id, ch.Name), ch.Kind, ch.LedCount, rpm, null,
+                    slot.Duty.GetValueOrDefault(ch.Id), slot.Colors.GetValueOrDefault(ch.Id) ?? [], false, slot.C.Name, ch.Name));
             }
         var controllerInfo = slots.Select(s => new ControllerInfo(s.C.Name, s.C.Firmware, s.C.Serial,
             s.C.Channels.Count, s.C.Probes.Count)).ToList();
 
         var snap = new EngineSnapshot(DateTime.Now,
             hub is not null, hub?.Name ?? "No LINK hub found", hub?.Firmware ?? "",
-            devices, _psu is null ? null : _psuName, _psuStatus,
+            devices, _psu is null ? null : NameFor(AppSettings.PsuNameKey, _psuName ?? "Power supply"), _psuStatus,
             sensors?.CpuTemp, sensors?.GpuTemp, sensors?.CpuLoad, sensors?.GpuLoad, coolant,
             [.. _probeTemps, .. sensors?.Temperatures ?? []],
             fail.Count > 0, fail.Count > 0 ? string.Join("; ", fail.Distinct()) : null,
             profile.Name,
             sensors?.Cpu, sensors?.Gpu, sensors?.Memory, sensors?.Hardware ?? [],
-            _pawnIo, controllerInfo);
+            _pawnIo, controllerInfo, _psu is null ? null : _psuName);
         Latest = snap;
         Updated?.Invoke(snap);
     }

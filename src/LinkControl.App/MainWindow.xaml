@@ -25,10 +25,6 @@
                         </StackPanel>
                     </Border>
                 </StackPanel>
-                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
-                    <TextBlock Text="Profile" VerticalAlignment="Center" Foreground="{StaticResource Muted}" Margin="0,0,10,0"/>
-                    <ComboBox x:Name="HeaderProfileCombo" Width="200" DisplayMemberPath="Name" SelectionChanged="HeaderProfileCombo_SelectionChanged"/>
-                </StackPanel>
             </DockPanel>
         </Border>
 
@@ -46,8 +42,54 @@
 
             <!-- ===================== DASHBOARD -->
             <TabItem Header="Home" Tag="&#xE80F;">
-                <ScrollViewer VerticalScrollBarVisibility="Auto">
+                <ScrollViewer VerticalScrollBarVisibility="Auto" Focusable="False" FocusVisualStyle="{x:Null}">
                     <StackPanel Margin="0,0,10,0">
+                        <StackPanel.Resources>
+                            <DataTemplate x:Key="DeviceRow" DataType="{x:Type local:DeviceVm}">
+                                            <Border BorderBrush="{StaticResource PanelBorder}" BorderThickness="0,0,0,1" Padding="0,8">
+                                                <Grid>
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="60"/>
+                                                        <ColumnDefinition Width="250"/>
+                                                        <ColumnDefinition Width="110"/>
+                                                        <ColumnDefinition Width="90"/>
+                                                        <ColumnDefinition Width="*"/>
+                                                    </Grid.ColumnDefinitions>
+                                                    <c:RingGauge Width="46" Height="46" Thickness="5" Value="{Binding DutyValue}" Fill="{Binding RingBrush}" Text="{Binding Duty}" TextSize="11" HorizontalAlignment="Left"/>
+                                                    <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,12,0">
+                                                        <Grid>
+                                                            <StackPanel Orientation="Horizontal" Visibility="{Binding NameVisibility}">
+                                                                <TextBlock Text="{Binding Name}" FontWeight="SemiBold" MaxWidth="200" TextTrimming="CharacterEllipsis" ToolTip="{Binding Name}" VerticalAlignment="Center"/>
+                                                                <Button Style="{StaticResource IconButton}" Content="&#xE70F;" ToolTip="Rename" Click="RenameDevice_Click"/>
+                                                            </StackPanel>
+                                                            <TextBox Visibility="{Binding EditVisibility}" Text="{Binding EditText, UpdateSourceTrigger=PropertyChanged}" MinWidth="200"
+                                                                     KeyDown="RenameBox_KeyDown" LostKeyboardFocus="RenameBox_LostFocus" IsVisibleChanged="RenameBox_IsVisibleChanged"
+                                                                     ToolTip="Enter to save, Esc to cancel. Leave it empty to go back to the device's own name."/>
+                                                        </Grid>
+                                                        <TextBlock Text="{Binding Sub}" Style="{StaticResource Label}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Sub}"/>
+                                                    </StackPanel>
+                                                    <StackPanel Grid.Column="2" VerticalAlignment="Center" Visibility="{Binding SpeedVisibility}">
+                                                        <TextBlock Text="Speed" Style="{StaticResource Label}"/>
+                                                        <TextBlock Text="{Binding Rpm}" FontSize="15"/>
+                                                    </StackPanel>
+                                                    <StackPanel Grid.Column="3" VerticalAlignment="Center" Visibility="{Binding TempVisibility}">
+                                                        <TextBlock Text="Temp" Style="{StaticResource Label}"/>
+                                                        <TextBlock Text="{Binding Temp}" FontSize="15"/>
+                                                    </StackPanel>
+                                                    <ItemsControl Grid.Column="4" ItemsSource="{Binding Leds}" VerticalAlignment="Center">
+                                                        <ItemsControl.ItemsPanel>
+                                                            <ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate>
+                                                        </ItemsControl.ItemsPanel>
+                                                        <ItemsControl.ItemTemplate>
+                                                            <DataTemplate>
+                                                                <Ellipse Width="10" Height="10" Margin="1.5" Fill="{Binding}"/>
+                                                            </DataTemplate>
+                                                        </ItemsControl.ItemTemplate>
+                                                    </ItemsControl>
+                                                </Grid>
+                                            </Border>
+                                        </DataTemplate>
+                        </StackPanel.Resources>
                         <Border x:Name="FailSafeBanner" Background="#3A1717" BorderBrush="{StaticResource Warn}" BorderThickness="1" CornerRadius="12" Padding="14,10" Margin="0,0,14,14" Visibility="Collapsed">
                             <StackPanel Orientation="Horizontal">
                                 <TextBlock Text="&#xE7BA;" FontFamily="{StaticResource Icons}" Foreground="{StaticResource Warn}" FontSize="16" VerticalAlignment="Center"/>
@@ -86,80 +128,28 @@
                             </Border>
                         </UniformGrid>
 
-                        <Grid>
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="2*"/>
-                                <ColumnDefinition Width="*"/>
-                            </Grid.ColumnDefinitions>
-                            <Border Style="{StaticResource Card}">
-                                <StackPanel>
-                                    <DockPanel>
-                                        <TextBlock x:Name="FanText" DockPanel.Dock="Right" Foreground="{StaticResource Muted}"/>
-                                        <TextBlock Text="Fans" Style="{StaticResource Label}"/>
-                                    </DockPanel>
-                                    <ProgressBar x:Name="FanMeter" Style="{StaticResource Meter}" Margin="0,6,0,14"/>
-                                    <DockPanel>
-                                        <TextBlock x:Name="PumpText" DockPanel.Dock="Right" Foreground="{StaticResource Muted}"/>
-                                        <TextBlock Text="Pump" Style="{StaticResource Label}"/>
-                                    </DockPanel>
-                                    <ProgressBar x:Name="PumpMeter" Style="{StaticResource Meter}" Foreground="{StaticResource Green}" Margin="0,6,0,0"/>
-                                </StackPanel>
-                            </Border>
-                            <Border Grid.Column="1" Style="{StaticResource Card}">
-                                <StackPanel>
-                                    <TextBlock Text="Active profile" Style="{StaticResource Label}"/>
-                                    <TextBlock x:Name="DashProfileText" Style="{StaticResource Big}" FontSize="22" Margin="0,4,0,6"/>
-                                    <TextBlock x:Name="DashStateText" Foreground="{StaticResource Green}"/>
-                                </StackPanel>
-                            </Border>
-                        </Grid>
 
                         <Border Style="{StaticResource Card}">
                             <StackPanel>
-                                <TextBlock Text="Devices" Style="{StaticResource Label}" Margin="0,0,0,8"/>
                                 <TextBlock x:Name="NoDevicesText" Foreground="{StaticResource Muted}" TextWrapping="Wrap"
                                            Text="No iCUE LINK hub or Commander controller connected. If iCUE is running, quit it and stop the Corsair services so LinkControl can take over. LinkControl retries every 5 seconds."/>
-                                <ItemsControl x:Name="DeviceList">
-                                    <ItemsControl.ItemTemplate>
-                                        <DataTemplate DataType="{x:Type local:DeviceVm}">
-                                            <Border BorderBrush="{StaticResource PanelBorder}" BorderThickness="0,0,0,1" Padding="0,8">
-                                                <Grid>
-                                                    <Grid.ColumnDefinitions>
-                                                        <ColumnDefinition Width="60"/>
-                                                        <ColumnDefinition Width="250"/>
-                                                        <ColumnDefinition Width="110"/>
-                                                        <ColumnDefinition Width="90"/>
-                                                        <ColumnDefinition Width="*"/>
-                                                    </Grid.ColumnDefinitions>
-                                                    <c:RingGauge Width="46" Height="46" Thickness="5" Value="{Binding DutyValue}" Fill="{Binding RingBrush}" Text="{Binding Duty}" TextSize="11" HorizontalAlignment="Left"/>
-                                                    <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,12,0">
-                                                        <TextBlock Text="{Binding Name}" FontWeight="SemiBold"/>
-                                                        <TextBlock Text="{Binding Sub}" Style="{StaticResource Label}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Sub}"/>
-                                                    </StackPanel>
-                                                    <StackPanel Grid.Column="2" VerticalAlignment="Center">
-                                                        <TextBlock Text="Speed" Style="{StaticResource Label}"/>
-                                                        <TextBlock Text="{Binding Rpm}" FontSize="15"/>
-                                                    </StackPanel>
-                                                    <StackPanel Grid.Column="3" VerticalAlignment="Center" Visibility="{Binding TempVisibility}">
-                                                        <TextBlock Text="Temp" Style="{StaticResource Label}"/>
-                                                        <TextBlock Text="{Binding Temp}" FontSize="15"/>
-                                                    </StackPanel>
-                                                    <ItemsControl Grid.Column="4" ItemsSource="{Binding Leds}" VerticalAlignment="Center">
-                                                        <ItemsControl.ItemsPanel>
-                                                            <ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate>
-                                                        </ItemsControl.ItemsPanel>
-                                                        <ItemsControl.ItemTemplate>
-                                                            <DataTemplate>
-                                                                <Ellipse Width="10" Height="10" Margin="1.5" Fill="{Binding}"/>
-                                                            </DataTemplate>
-                                                        </ItemsControl.ItemTemplate>
-                                                    </ItemsControl>
-                                                </Grid>
-                                            </Border>
-                                        </DataTemplate>
-                                    </ItemsControl.ItemTemplate>
+                                <ItemsControl x:Name="DeviceList" ItemTemplate="{StaticResource DeviceRow}" Focusable="False" FocusVisualStyle="{x:Null}">
+                                    <ItemsControl.GroupStyle>
+                                        <GroupStyle>
+                                            <GroupStyle.HeaderTemplate>
+                                                <DataTemplate>
+                                                    <Border BorderBrush="{StaticResource Muted}" BorderThickness="0,0,0,1" Margin="0,18,0,4" Padding="0,0,0,6">
+                                                        <TextBlock Text="{Binding Name}" FontSize="16" FontWeight="SemiBold" Foreground="{StaticResource Text}"/>
+                                                    </Border>
+                                                </DataTemplate>
+                                            </GroupStyle.HeaderTemplate>
+                                        </GroupStyle>
+                                    </ItemsControl.GroupStyle>
                                 </ItemsControl>
                                 <!-- The PSU is a separate USB device (not on the LINK chain), shown in the same row layout. -->
+                                <Border x:Name="DevPsuHeader" Visibility="{Binding Visibility, ElementName=DevPsuRow}" BorderBrush="{StaticResource Muted}" BorderThickness="0,0,0,1" Margin="0,18,0,4" Padding="0,0,0,6">
+                                    <TextBlock Text="Power supply" FontSize="16" FontWeight="SemiBold" Foreground="{StaticResource Text}"/>
+                                </Border>
                                 <Border x:Name="DevPsuRow" BorderBrush="{StaticResource PanelBorder}" BorderThickness="0,0,0,1" Padding="0,8" Visibility="Collapsed">
                                     <Grid>
                                         <Grid.ColumnDefinitions>
@@ -171,7 +161,15 @@
                                         </Grid.ColumnDefinitions>
                                         <c:RingGauge x:Name="DevPsuRing" Width="46" Height="46" Thickness="5" Fill="{StaticResource Amber}" TextSize="11" HorizontalAlignment="Left"/>
                                         <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,12,0">
-                                            <TextBlock x:Name="DevPsuName" FontWeight="SemiBold"/>
+                                            <Grid>
+                                                <StackPanel Orientation="Horizontal" Visibility="{Binding NameVisibility}">
+                                                    <TextBlock Text="{Binding Name}" FontWeight="SemiBold" MaxWidth="200" TextTrimming="CharacterEllipsis" ToolTip="{Binding Name}" VerticalAlignment="Center"/>
+                                                    <Button Style="{StaticResource IconButton}" Content="&#xE70F;" ToolTip="Rename" Click="RenameDevice_Click"/>
+                                                </StackPanel>
+                                                <TextBox Visibility="{Binding EditVisibility}" Text="{Binding EditText, UpdateSourceTrigger=PropertyChanged}" MinWidth="200"
+                                                         KeyDown="RenameBox_KeyDown" LostKeyboardFocus="RenameBox_LostFocus" IsVisibleChanged="RenameBox_IsVisibleChanged"
+                                                         ToolTip="Enter to save, Esc to cancel. Leave it empty to go back to the device's own name."/>
+                                            </Grid>
                                             <TextBlock x:Name="DevPsuSub" Style="{StaticResource Label}" TextTrimming="CharacterEllipsis"/>
                                         </StackPanel>
                                         <StackPanel Grid.Column="2" VerticalAlignment="Center">
@@ -188,6 +186,10 @@
                                         </StackPanel>
                                     </Grid>
                                 </Border>
+                                <Border x:Name="OtherDevicesHeader" BorderBrush="{StaticResource Muted}" BorderThickness="0,0,0,1" Margin="0,18,0,4" Padding="0,0,0,6">
+                                    <TextBlock Text="Other devices" FontSize="16" FontWeight="SemiBold" Foreground="{StaticResource Text}"/>
+                                </Border>
+                                <ItemsControl x:Name="OtherDeviceList" ItemTemplate="{StaticResource DeviceRow}"/>
                             </StackPanel>
                         </Border>
                     </StackPanel>
@@ -800,7 +802,9 @@
                                           ToolTip="Looks for a newer release on GitHub at start-up and every 12 hours, and shows a notification."/>
                                 <CheckBox x:Name="SetAutoUpdate" Style="{StaticResource Toggle}" Content="Install updates automatically" Click="SetGeneric_Click"
                                           ToolTip="Downloads, verifies (SHA-256) and installs new releases without asking. LinkControl restarts; the hardware runs on its own control for a few seconds."/>
-                                <TextBlock Text="Problems" Style="{StaticResource FieldLabel}"/>
+                                <TextBlock Text="Device firmware" Style="{StaticResource FieldLabel}"/>
+                                <TextBlock Style="{StaticResource Label}" TextWrapping="Wrap" Margin="0,0,0,6"
+                                           Text="LinkControl shows each device's firmware version but doesn't update firmware: a failed update can leave a device unusable. To update, exit LinkControl, start iCUE and let it update your devices, then quit iCUE and set its services back to Manual."/>
                                 <TextBlock x:Name="SetErrorsText" Style="{StaticResource Label}" TextWrapping="Wrap" Margin="0,0,0,6"/>
                                 <WrapPanel Margin="0,0,0,10">
                                     <Button Style="{StaticResource ChipButton}" Content="Report a problem on GitHub" Click="ReportProblem_Click" Margin="0,0,8,6"

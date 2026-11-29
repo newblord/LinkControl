@@ -113,6 +113,12 @@ public sealed class AppSettings
     public bool CheckForUpdates { get; set; } = true;
     /// <summary>What's plugged into each iCUE LINK Adapter, keyed by the adapter's serial (accessory id, see LinkAdapterCatalog).</summary>
     public Dictionary<string, int> LinkAdapters { get; set; } = [];
+    /// <summary>
+    /// Names the user gave devices on the Home screen, keyed by LINK serial, controller channel id ("{serial}:fan1"),
+    /// or <see cref="PsuNameKey"/>. Missing or blank: the device's own name.
+    /// </summary>
+    public Dictionary<string, string> DeviceNames { get; set; } = [];
+    public const string PsuNameKey = "psu";
     /// <summary>What iCUE LINK LCD screens show, and how.</summary>
     public LcdMode LcdMode { get; set; } = LcdMode.Coolant;
     public int LcdBrightness { get; set; } = 100;
