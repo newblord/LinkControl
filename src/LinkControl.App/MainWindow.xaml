@@ -1,4 +1,4 @@
-<Window x:Class="LinkControl.App.MainWindow"
+﻿<Window x:Class="LinkControl.App.MainWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:local="clr-namespace:LinkControl.App"
@@ -766,6 +766,29 @@
                                 <TextBlock x:Name="SetDevicesText" TextWrapping="Wrap"/>
                                 <TextBlock Foreground="{StaticResource Muted}" TextWrapping="Wrap" Margin="0,12,0,0" FontSize="12"
                                            Text="LinkControl and iCUE can't drive the same hardware at once. Quit iCUE and set CorsairService and CorsairDeviceControlService to Manual before using LinkControl."/>
+                                <TextBlock Text="LCD screen" Style="{StaticResource FieldLabel}"/>
+                                <Grid Margin="0,0,0,8">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+                                    <Ellipse Width="112" Height="112" VerticalAlignment="Top" Stroke="{StaticResource PanelBorder}" StrokeThickness="2">
+                                        <Ellipse.Fill><ImageBrush x:Name="LcdPreview" Stretch="UniformToFill"/></Ellipse.Fill>
+                                    </Ellipse>
+                                    <StackPanel Grid.Column="1" Margin="14,0,0,0">
+                                        <TextBlock x:Name="LcdStatus" Style="{StaticResource Label}" TextWrapping="Wrap" Margin="0,0,0,6"/>
+                                        <ComboBox x:Name="LcdModeBox" SelectionChanged="Lcd_Changed"/>
+                                        <ComboBox x:Name="LcdRotationBox" Margin="0,6,0,0" SelectionChanged="Lcd_Changed"/>
+                                        <TextBlock x:Name="LcdBrightnessLabel" Style="{StaticResource Label}" Margin="0,8,0,0"/>
+                                        <Slider x:Name="LcdBrightness" Minimum="0" Maximum="100" TickFrequency="5" IsSnapToTickEnabled="True" ValueChanged="LcdBrightness_Changed"/>
+                                    </StackPanel>
+                                </Grid>
+                                <StackPanel x:Name="AdapterPanel" Visibility="Collapsed">
+                                    <TextBlock Text="iCUE LINK Adapter" Style="{StaticResource FieldLabel}"/>
+                                    <TextBlock Style="{StaticResource Label}" TextWrapping="Wrap" Margin="0,0,0,6"
+                                               Text="The adapter can't detect what's plugged into it. Pick it here; its LEDs then show up on the Lighting screen."/>
+                                    <StackPanel x:Name="AdapterList"/>
+                                </StackPanel>
                                 <TextBlock Text="Updates" Style="{StaticResource FieldLabel}"/>
                                 <TextBlock x:Name="UpdateText" Style="{StaticResource Label}" TextWrapping="Wrap" Margin="0,0,0,6"/>
                                 <WrapPanel Margin="0,0,0,4">

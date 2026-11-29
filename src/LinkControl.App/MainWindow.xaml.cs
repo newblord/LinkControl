@@ -64,6 +64,9 @@ public partial class MainWindow : Window
 
         _app.Engine.Updated += OnSnapshot;
         _app.UpdateChanged += () => Dispatcher.BeginInvoke(RenderUpdate);
+        LcdModeBox.ItemsSource = Enum.GetValues<LcdMode>();
+        LcdRotationBox.ItemsSource = new[] { "Normal orientation", "Rotated 90°", "Rotated 180°", "Rotated 270°" };
+        _app.Lcd.FrameRendered += frame => Dispatcher.BeginInvoke(() => LcdPreview.ImageSource = frame);
         RenderUpdate();
         _app.Engine.Logged += line => Dispatcher.BeginInvoke(() => AppendLog(line));
         foreach (var line in _app.Engine.LogLines) AppendLog(line);
@@ -413,8 +416,60 @@ public partial class MainWindow : Window
         App.OpenFolder(Core.Diagnostics.AppLog.Directory);
     }
 
+    private void Lcd_Changed(object sender, SelectionChangedEventArgs e)
+    {
+        if (_loading) return;
+        if (LcdModeBox.SelectedItem is LcdMode mode) _app.Settings.LcdMode = mode;
+        if (LcdRotationBox.SelectedIndex >= 0) _app.Settings.LcdRotation = LcdRotationBox.SelectedIndex;
+        _app.SaveSettings();
+    }
+
+    private void LcdBrightness_Changed(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (_loading) return;
+        _app.Settings.LcdBrightness = (int)LcdBrightness.Value;
+        LcdBrightnessLabel.Text = $"Brightness: {_app.Settings.LcdBrightness}%";
+        _app.SaveSettings();
+    }
+
+    private string _adapterKey = "";
+
+    /// <summary>One accessory picker per iCUE LINK Adapter on the chain.</summary>
+    private void RenderAdapters(EngineSnapshot s)
+    {
+        var adapters = s.Devices.Where(d => d.Kind == Core.Devices.Link.LinkKind.Adapter).ToList();
+        var key = string.Join(",", adapters.Select(a => a.Serial));
+        if (key == _adapterKey) return;
+        _adapterKey = key;
+        AdapterPanel.Visibility = adapters.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        AdapterList.Children.Clear();
+        foreach (var a in adapters)
+        {
+            var box = new ComboBox
+            {
+                ItemsSource = Core.Devices.Link.LinkAdapterCatalog.Accessories,
+                DisplayMemberPath = "Name",
+                Margin = new Thickness(0, 2, 0, 8),
+            };
+            int current = _app.Settings.LinkAdapters.GetValueOrDefault(a.Serial, 0);
+            box.SelectedItem = Core.Devices.Link.LinkAdapterCatalog.Find(current);
+            var serial = a.Serial;
+            box.SelectionChanged += (_, _) =>
+            {
+                if (box.SelectedItem is not Core.Devices.Link.AdapterAccessory acc) return;
+                if (acc.Id == 0) _app.Settings.LinkAdapters.Remove(serial); else _app.Settings.LinkAdapters[serial] = acc.Id;
+                _app.SaveSettings();
+            };
+            AdapterList.Children.Add(new TextBlock { Text = $"Adapter on channel {a.Channel}", Style = (Style)FindResource("Label") });
+            AdapterList.Children.Add(box);
+        }
+    }
+
     private void RenderSettingsStatus(EngineSnapshot s)
     {
+        RenderAdapters(s);
+        var screens = _app.Lcd.Connected;
+        LcdStatus.Text = screens.Count > 0 ? $"{string.Join(", ", screens)} connected" : "No LCD screen connected. Preview of what it would show:";
         int errors = Core.Diagnostics.AppLog.ErrorCount;
         SetErrorsText.Text = errors == 0 ? "No errors this session." : $"{errors} error{(errors == 1 ? "" : "s")} this session; details are in the log.";
         StatusRing(GHub, s.AnyCoolingConnected, s.AnyCoolingConnected ? "OK" : "–");
@@ -928,6 +983,10 @@ public partial class MainWindow : Window
         SetCoreLighting.IsChecked = s.CommanderCoreLighting;
         SetRgbMemory.IsChecked = s.RgbMemory;
         SetCheckUpdates.IsChecked = s.CheckForUpdates;
+        LcdModeBox.SelectedItem = s.LcdMode;
+        LcdRotationBox.SelectedIndex = Math.Clamp(s.LcdRotation, 0, 3);
+        LcdBrightness.Value = s.LcdBrightness;
+        LcdBrightnessLabel.Text = $"Brightness: {s.LcdBrightness}%";
         SetAutoUpdate.IsChecked = s.AutoInstallUpdates;
         SetCritical.Value = s.CriticalCoolantC;
         SetCriticalLabel.Text = $"Critical coolant temperature: {s.CriticalCoolantC:0} °C";

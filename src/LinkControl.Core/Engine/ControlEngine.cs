@@ -75,6 +75,7 @@ public sealed class ControlEngine : IDisposable
     private Dictionary<string, int> _ledCounts;
     private bool _coreLighting;
     private bool _rgbMemory;
+    private Dictionary<string, int> _adapters;
     private bool _memoryScanned;
     private const string MemoryKey = "DRAM";
 
@@ -96,6 +97,7 @@ public sealed class ControlEngine : IDisposable
         _ledCounts = new(settings.ArgbLedCounts);
         _coreLighting = settings.CommanderCoreLighting;
         _rgbMemory = settings.RgbMemory;
+        _adapters = new(settings.LinkAdapters);
     }
 
     public event Action<EngineSnapshot>? Updated;
@@ -145,6 +147,15 @@ public sealed class ControlEngine : IDisposable
                 _coreLighting = s.CommanderCoreLighting;
                 foreach (var key in _controllers.Keys.Where(IsCommanderCore).ToList()) DisconnectController(key);
                 Log($"Commander CORE lighting {(_coreLighting ? "on" : "off")}");
+            }
+
+            if (!s.LinkAdapters.OrderBy(kv => kv.Key).SequenceEqual(_adapters.OrderBy(kv => kv.Key)))
+            {
+                var changed = s.LinkAdapters.Where(kv => _adapters.GetValueOrDefault(kv.Key, 0) != kv.Value)
+                    .Concat(_adapters.Where(kv => !s.LinkAdapters.ContainsKey(kv.Key)).Select(kv => KeyValuePair.Create(kv.Key, 0)))
+                    .ToList();
+                _adapters = new(s.LinkAdapters);
+                if (_hub is { } hub) ApplyAdapters(hub, changed.Select(kv => kv.Key).ToHashSet());
             }
 
             if (s.RgbMemory != _rgbMemory)
@@ -250,6 +261,7 @@ public sealed class ControlEngine : IDisposable
                     {
                         hub.Open();
                         _hub = hub;
+                        ApplyAdapters(hub, only: null);
                         _duty.Clear();
                         _lastDutyWrite = DateTime.MinValue;
                         _lightingDirty = true;
@@ -291,6 +303,25 @@ public sealed class ControlEngine : IDisposable
             }
 
             ConnectControllers();
+        }
+    }
+
+    /// <summary>Configure iCUE LINK Adapters from settings (all of them, or only the listed serials).</summary>
+    private void ApplyAdapters(ILinkHub hub, HashSet<string>? only)
+    {
+        foreach (var d in hub.Devices.Where(d => d.Model.Kind == LinkKind.Adapter).ToList())
+        {
+            if (only is not null && !only.Contains(d.Serial)) continue;
+            int id = _adapters.GetValueOrDefault(d.Serial, 0);
+            // On connect, leave unconfigured adapters alone (whatever iCUE set stays); explicit changes are applied.
+            if (only is null && id == 0) continue;
+            if (LinkAdapterCatalog.Find(id) is not { } accessory) continue;
+            try
+            {
+                hub.ConfigureAdapter(d.Channel, accessory);
+                _lightingDirty = true;
+            }
+            catch (Exception ex) { LogError($"Adapter on channel {d.Channel}: configuration failed", ex); }
         }
     }
 

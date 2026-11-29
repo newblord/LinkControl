@@ -20,6 +20,7 @@ public partial class App : Application
     public List<Profile> Profiles { get; private set; } = [];
     public Profile ActiveProfile { get; private set; } = null!;
     public ControlEngine Engine { get; private set; } = null!;
+    public LcdService Lcd { get; private set; } = null!;
     public MainWindow? Window { get; private set; }
     public bool IsDemo { get; private set; }
 
@@ -52,6 +53,8 @@ public partial class App : Application
         IsDemo = Settings.DemoMode || e.Args.Contains("--demo");
         Engine = new ControlEngine(ActiveProfile, Settings, IsDemo);
         Engine.Start();
+        Lcd = new LcdService(this);
+        Lcd.Start();
 
         CreateTray();
         bool justUpdated = e.Args.Contains("--updated");
@@ -180,6 +183,7 @@ public partial class App : Application
 
     protected override void OnExit(ExitEventArgs e)
     {
+        Lcd?.Dispose();      // screens go back to their own content
         Engine?.Stop();
         ReleaseSingleInstance();
         base.OnExit(e);

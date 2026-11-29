@@ -1,8 +1,21 @@
 ﻿<Application x:Class="LinkControl.App.App"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:c="clr-namespace:LinkControl.App.Controls"
+             xmlns:profiles="clr-namespace:LinkControl.Core.Profiles;assembly=LinkControl.Core"
              ShutdownMode="OnExplicitShutdown">
     <Application.Resources>
+        <!-- Pickers list enum values; show them with readable names ("Rainbow wave", not "RainbowWave"). -->
+        <c:DisplayNameConverter x:Key="DisplayName"/>
+        <DataTemplate DataType="{x:Type profiles:LightingEffect}">
+            <TextBlock Text="{Binding Converter={StaticResource DisplayName}}"/>
+        </DataTemplate>
+        <DataTemplate DataType="{x:Type profiles:SensorSource}">
+            <TextBlock Text="{Binding Converter={StaticResource DisplayName}}"/>
+        </DataTemplate>
+        <DataTemplate DataType="{x:Type profiles:LcdMode}">
+            <TextBlock Text="{Binding Converter={StaticResource DisplayName}}"/>
+        </DataTemplate>
         <!-- Cockpit palette (mirrors Controls/Theme.cs) -->
         <Color x:Key="CBg">#0D1115</Color>
         <Color x:Key="CPanel">#17202A</Color>

@@ -18,17 +18,27 @@ public sealed class SimulatedLinkHub : ILinkHub
         var list = new List<LinkChannelDevice> { new(1, "SIM-AIO-0001", aio) };
         for (byte i = 0; i < 3; i++) list.Add(new((byte)(2 + i), $"SIM-QX-000{i}", qx));
         for (byte i = 0; i < 3; i++) list.Add(new((byte)(5 + i), $"SIM-RX-000{i}", rx));
+        list.Add(new(8, "SIM-ADAPTER-01", LinkCatalog.Find(5, 0)!));
         Devices = list;
         foreach (var d in list) _duty[d.Channel] = 50;
     }
 
     public string Name => "iCUE LINK System Hub (demo)";
     public string Firmware => "2.4.438";
-    public IReadOnlyList<LinkChannelDevice> Devices { get; }
+    public IReadOnlyList<LinkChannelDevice> Devices { get; private set; }
     public byte[] LastColors { get; private set; } = [];
 
     public void Open() { }
     public void Close() { }
+
+    public void ConfigureAdapter(byte channel, AdapterAccessory accessory)
+    {
+        var list = Devices.ToList();
+        int i = list.FindIndex(d => d.Channel == channel && d.Model.Kind == LinkKind.Adapter);
+        if (i < 0) return;
+        list[i] = list[i] with { LedOverride = accessory.Leds };
+        Devices = list;
+    }
 
     public IReadOnlyList<ChannelReading> ReadSensors()
     {

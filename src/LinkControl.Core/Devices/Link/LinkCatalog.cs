@@ -41,7 +41,8 @@ public static class LinkCatalog
         new(5, 0, "iCUE LINK ADAPTER", 0, LinkKind.Adapter, false, false),
         new(5, 1, "iCUE LINK ADAPTER", 0, LinkKind.Adapter, false, false),
         new(5, 2, "iCUE LINK ADAPTER", 0, LinkKind.Adapter, false, false),
-        new(27, 0, "iCUE COMMANDER DUO", 0, LinkKind.Adapter, false, false),
+        // Each Commander DUO fan port shows up as its own LINK channel with speed and a temperature probe.
+        new(27, 0, "iCUE COMMANDER DUO port", 0, LinkKind.Fan, true, true),
         new(11, 0, "HX1000i (LINK)", 0, LinkKind.Psu, false, false),
         new(11, 1, "HX1200i (LINK)", 0, LinkKind.Psu, false, false),
         new(11, 2, "HX1500i (LINK)", 0, LinkKind.Psu, false, false),

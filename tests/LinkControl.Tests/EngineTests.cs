@@ -21,4 +21,22 @@ public class EngineTests
         Assert.Contains(snap.Temperatures, t => t.Id == "link:SIM-AIO-0001" && t.Name.Contains("coolant"));
         Assert.StartsWith("link:", snap.Temperatures[0].Id);          // device sensors before system sensors
     }
+
+    [Fact]
+    public void Configured_link_adapter_streams_its_accessory_leds()
+    {
+        var settings = new AppSettings { LinkAdapters = { ["SIM-ADAPTER-01"] = 2 } };   // 2x LS350 = 80 LEDs
+        using var engine = new ControlEngine(Defaults.BuiltIn().First(), settings, demo: true);
+        EngineSnapshot? snap = null;
+        using var got = new ManualResetEventSlim();
+        engine.Updated += s => { if (s.HubConnected) { snap = s; got.Set(); } };
+        engine.Start();
+        Assert.True(got.Wait(TimeSpan.FromSeconds(15)), "no snapshot from the demo engine");
+        var adapter = snap!.Devices.Single(d => d.Serial == "SIM-ADAPTER-01");
+        Assert.Equal(80, adapter.LedCount);
+
+        settings.LinkAdapters["SIM-ADAPTER-01"] = 0;                  // switched off again in Settings
+        engine.ApplySettings(settings);
+        Assert.True(SpinWait.SpinUntil(() => engine.Latest?.Devices.Single(d => d.Serial == "SIM-ADAPTER-01").LedCount == 0, 5000));
+    }
 }

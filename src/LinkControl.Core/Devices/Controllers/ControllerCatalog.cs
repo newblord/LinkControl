@@ -1,6 +1,6 @@
 namespace LinkControl.Core.Devices.Controllers;
 
-public enum ControllerFamily { CommanderPro, CommanderCore }
+public enum ControllerFamily { CommanderPro, CommanderCore, CommanderDuo }
 
 /// <param name="Fans">Fan headers (Commander PRO) or fan channels (Commander CORE family).</param>
 /// <param name="LedPorts">ARGB ports driven in software. 0 = lighting is left to the device.</param>
@@ -19,6 +19,7 @@ public static class ControllerCatalog
         new(0x0C1C, "Commander CORE", ControllerFamily.CommanderCore, Fans: 6, LedPorts: 0, HasPump: true),
         new(0x0C32, "Commander ST", ControllerFamily.CommanderCore, Fans: 6, LedPorts: 0, HasPump: true),
         new(0x0C2A, "Commander CORE XT", ControllerFamily.CommanderCore, Fans: 6, LedPorts: 0, HasPump: false),
+        new(0x0C56, "iCUE COMMANDER DUO", ControllerFamily.CommanderDuo, Fans: 2, LedPorts: 2, HasPump: false),
     ];
 
     public static ControllerModel? Find(int pid) => Models.FirstOrDefault(m => m.Pid == pid);

@@ -14,6 +14,8 @@ public interface ILinkHub : IDisposable
     void Close();
     IReadOnlyList<ChannelReading> ReadSensors();
     void SetDuties(IReadOnlyDictionary<byte, byte> duties);
+    /// <summary>Tell the hub what's plugged into an iCUE LINK Adapter; its channel then streams that many LEDs.</summary>
+    void ConfigureAdapter(byte channel, AdapterAccessory accessory);
     /// <summary>RGB bytes for all LEDs of all devices, ascending channel order.</summary>
     void WriteColors(byte[] rgb);
 }
@@ -108,6 +110,34 @@ public sealed class LinkHub : ILinkHub
             var chunks = Chunk(payload);
             for (int i = 0; i < chunks.Count; i++)
                 Transfer([.. (i == 0 ? CmdWriteColor : CmdWriteColorNext), .. chunks[i]]);
+        }
+    }
+
+    public void ConfigureAdapter(byte channel, AdapterAccessory accessory)
+    {
+        lock (_lock)
+        {
+            int index = _devices.FindIndex(d => d.Channel == channel && d.Model.Kind == LinkKind.Adapter);
+            if (index < 0) throw new ArgumentException($"No iCUE LINK Adapter on channel {channel}");
+
+            // Read both tables, change only this channel, write them back.
+            var codes = ParseCommandCodes(ReadEndpoint(EpCommandCodes, DtCommandCodes));
+            SetCommandCode(codes, channel, accessory.Id == 0 ? null : (byte)accessory.Command);
+            var leds = ParseLedCounts(ReadEndpoint(EpLedCounts, DtLedCounts));
+            SetLedCount(leds, channel, accessory.Leds);
+            WriteEndpoint(EpCommandCodes, DtCommandCodes, BuildCommandCodes(codes));
+            WriteEndpoint(EpLedCounts, DtLedCounts, leds);
+            Transfer(CmdResetLedPower);
+
+            // Swap in a new list: the lighting thread may be iterating the current one.
+            var updated = _devices.ToList();
+            updated[index] = updated[index] with { LedOverride = accessory.Leds };
+            _devices = updated;
+            _log($"  ch{channel,2}: adapter set to {accessory.Name} ({accessory.Leds} LEDs)");
+
+            // Reading data endpoints shares the handle; reopen the colour stream.
+            Transfer([.. CmdCloseEndpoint, EpColor]);
+            Transfer([.. CmdOpenColorEndpoint, EpColor]);
         }
     }
 

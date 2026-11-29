@@ -42,7 +42,15 @@ CPU or GPU temperature, runs RGB effects, and shows live system sensors on a coc
 - Fans: QX RGB, LX RGB, RX RGB, RX RGB MAX, RX, RX MAX. Fans with a temperature sensor (QX) show it and can use it as a curve source.
 - AIO coolers: H100i, H115i, H150i, H170i, TITAN 240, 280, 360 and 420, with coolant temperature and pump control
 - Custom loop: XD5 ELITE, XD6 ELITE, XC7 ELITE, XG3 HYBRID, XG7 RGB
-- Detected but not yet configurable: iCUE LINK Adapter, Commander DUO, LCD screen module
+- iCUE LINK Adapter: pick what's plugged into it in Settings (1-5x LS350 or 1-4x LS430 Aurora strips, 5000T or 9000D
+  case lighting, QX / LL / 8-LED fans, RGB strips, LC100 kit); its LEDs then join the lighting. LinkControl reads the
+  hub's device configuration, changes only the adapter's entry and writes it back.
+- iCUE COMMANDER DUO connected to the chain: its fan ports are controlled like LINK fans, with their temperature probes
+- LCD screens (AIO pump caps, XD5 ELITE LCD, USB `0C4E` / `0C43`): show liquid, CPU, GPU or CPU and GPU temperature,
+  with brightness and rotation, set in Settings (with a live preview). The LCD ring's 24 LEDs are part of the pump's
+  lighting.
+- The adapter, Commander DUO and LCD support follow OpenLinkHub's documentation and haven't been tested on real
+  hardware yet; reports are welcome.
 
 **Commander and Lighting Node controllers** (untested on real hardware so far, please report results):
 
@@ -52,6 +60,7 @@ CPU or GPU temperature, runs RGB effects, and shows live system sensors on a coc
 | Lighting Node PRO / Lighting Node CORE | `0C0B` / `0C1A` | 2 / 1 ARGB ports |
 | Commander CORE (Elite Capellix / Elite LCD AIOs), Commander ST | `0C1C`, `0C32` | AIO pump, 6 fans, liquid temperature, temperature probes |
 | Commander CORE XT | `0C2A` | 6 fans, temperature probes |
+| iCUE COMMANDER DUO (own USB connection) | `0C56` | 2 fans, temperature probes, 2 ARGB ports (LED counts detected) |
 
 Controller fans and pumps appear on the Home and Cooling screens like LINK devices and follow the same curves and fail-safes.
 Their temperature probes show up as curve sources (choose **Custom sensor**). On exit, controller fans are parked at a fixed
@@ -203,8 +212,7 @@ iscc /DAppVersion=0.2.0 /DSourceDir=$PWD\out\publish installer\LinkControl.iss  
 
 ## Not implemented yet
 
-- LCD pump-cap screens
-- iCUE LINK Adapter and Commander DUO sub-device configuration
+- Custom images and animations on LCD screens
 - Pre-LINK AIOs (Hydro Platinum / PRO XT, Hydro v2)
 - Keyboards, mice and headsets
 - Code signing for the installer

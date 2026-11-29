@@ -1,9 +1,11 @@
 namespace LinkControl.Core.Devices.Link;
 
-public sealed record LinkChannelDevice(byte Channel, string Serial, LinkModel Model)
+/// <param name="LedOverride">LED count when it differs from the catalogue: an AIO with an LCD cap (+24 ring LEDs),
+/// or an iCUE LINK Adapter with a configured accessory.</param>
+public sealed record LinkChannelDevice(byte Channel, string Serial, LinkModel Model, int? LedOverride = null)
 {
     public string Name => Model.Name;
-    public int LedCount => Model.LedCount;
+    public int LedCount => LedOverride ?? Model.LedCount;
 }
 
 public sealed record ChannelReading(byte Channel, int? Rpm, double? TempC);
@@ -73,10 +75,20 @@ public static class LinkProtocol
     public static (int Major, int Minor, int Build) ParseFirmware(byte[] resp) =>
         (resp[4], resp[5], resp[6] | resp[7] << 8);
 
-    /// <summary>Parse the device list (endpoint 0x36). Channel IDs start at 1.</summary>
+    /// <summary>LINK device types of the LCD screens on AIO pump caps (6) and XD5 ELITE LCD (14).</summary>
+    public static readonly byte[] LcdTypes = [6, 14];
+
+    /// <summary>LEDs of the ring around an AIO's LCD cap; the hub streams them as part of the pump's channel.</summary>
+    public const int LcdRingLeds = 24;
+
+    /// <summary>
+    /// Parse the device list (endpoint 0x36). Channel IDs start at 1. LCD screens aren't devices of their own here,
+    /// but when one is present the AIO pump's channel carries the LCD ring's LEDs too.
+    /// </summary>
     public static List<LinkChannelDevice> ParseDevices(byte[] resp, Action<string>? log = null)
     {
         var list = new List<LinkChannelDevice>();
+        bool lcd = false;
         int channels = resp[6];
         int pos = 7;
         for (int ch = 1; ch <= channels; ch++)
@@ -89,13 +101,73 @@ public static class LinkProtocol
             if (pos + 8 + idLen > resp.Length) break;
             string serial = System.Text.Encoding.ASCII.GetString(resp, pos + 8, idLen).TrimEnd('\0');
             var meta = LinkCatalog.Find(type, model);
-            if (meta is null)
+            if (LcdTypes.Contains(type)) { lcd = true; log?.Invoke($"Channel {ch}: LCD screen ({serial})"); }
+            else if (meta is null)
                 log?.Invoke($"Channel {ch}: unknown LINK device type {type} model {model} ({serial}), skipped");
             else
                 list.Add(new LinkChannelDevice((byte)ch, serial, meta));
             pos += 8 + idLen;
         }
+        if (lcd)
+            for (int i = 0; i < list.Count; i++)
+                if (list[i].Model.Kind == LinkKind.AioPump)
+                    list[i] = list[i] with { LedOverride = list[i].Model.LedCount + LcdRingLeds };
         return list;
+    }
+
+    // ---------------------------------------------------------------- iCUE LINK Adapter configuration
+    // The hub keeps, per channel (channel 0 is the hub itself), a "device command" entry (endpoint 0x1E, data type
+    // 0D 00: [01, code] or [00]) and an LED count (endpoint 0x1D, data type 0C 00: LE16). What's plugged into an
+    // adapter can't be detected, so LinkControl reads both tables, changes only the adapter's entries, and writes
+    // them back (as OpenLinkHub does), then resets LED power (15 01).
+
+    public const byte EpCommandCodes = 0x1E;
+    public const byte EpLedCounts = 0x1D;
+    public static readonly byte[] DtCommandCodes = [0x0D, 0x00];
+    public static readonly byte[] DtLedCounts = [0x0C, 0x00];
+    public static readonly byte[] CmdResetLedPower = [0x15, 0x01];
+
+    /// <summary>Command-code table from a 0x1E read: entry per channel (0..N-1), each [00] or [01, code].</summary>
+    public static List<byte[]> ParseCommandCodes(byte[] resp)
+    {
+        int n = resp[6];
+        var entries = new List<byte[]>();
+        int pos = 7;
+        for (int ch = 0; ch < n && pos < resp.Length; ch++)
+        {
+            if (resp[pos] == 0x01 && pos + 1 < resp.Length) { entries.Add([0x01, resp[pos + 1]]); pos += 2; }
+            else { entries.Add([0x00]); pos += 1; }
+        }
+        while (entries.Count < n) entries.Add([0x00]);
+        return entries;
+    }
+
+    /// <summary>Command-code table to write: channel count, then the entries.</summary>
+    public static byte[] BuildCommandCodes(IReadOnlyList<byte[]> entries) => [(byte)entries.Count, .. entries.SelectMany(e => e)];
+
+    /// <summary>Set or clear one channel's command entry.</summary>
+    public static void SetCommandCode(List<byte[]> entries, int channel, byte? code)
+    {
+        while (entries.Count <= channel) entries.Add([0x00]);
+        entries[channel] = code is { } c ? [0x01, c] : [0x00];
+    }
+
+    /// <summary>LED-count table from a 0x1D read: [N] then LE16 per channel (0..N-1).</summary>
+    public static byte[] ParseLedCounts(byte[] resp)
+    {
+        int n = resp[6];
+        var table = new byte[1 + 2 * n];
+        table[0] = (byte)n;
+        Array.Copy(resp, 7, table, 1, Math.Min(2 * n, Math.Max(0, resp.Length - 7)));
+        return table;
+    }
+
+    public static void SetLedCount(byte[] table, int channel, int leds)
+    {
+        int o = 1 + 2 * channel;
+        if (o + 1 >= table.Length) throw new ArgumentOutOfRangeException(nameof(channel), $"LED table has no channel {channel}");
+        table[o] = (byte)leds;
+        table[o + 1] = (byte)(leds >> 8);
     }
 
     /// <summary>Records start at resp[7], 3 bytes each: [status][LE16 value]. Record index == channel ID.</summary>

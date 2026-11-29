@@ -7,6 +7,7 @@ public enum CoolingMode { Curve, Fixed, Max }
 public enum SensorSource { Coolant, Cpu, Gpu, CpuGpuMax, PsuTemp, Custom }
 public enum LightingEffect { Off, Static, Breathing, ColorShift, Rainbow, RainbowWave, ColorWave, Spinner, Marquee, Temperature }
 public enum PsuFanMode { Hardware, Fixed, Curve }
+public enum LcdMode { Coolant, Cpu, Gpu, CpuGpu, Off }
 
 public sealed class CurvePoint
 {
@@ -110,6 +111,13 @@ public sealed class AppSettings
     public bool RgbMemory { get; set; } = true;
     /// <summary>Look for a newer release on GitHub at start-up and every 12 hours.</summary>
     public bool CheckForUpdates { get; set; } = true;
+    /// <summary>What's plugged into each iCUE LINK Adapter, keyed by the adapter's serial (accessory id, see LinkAdapterCatalog).</summary>
+    public Dictionary<string, int> LinkAdapters { get; set; } = [];
+    /// <summary>What iCUE LINK LCD screens show, and how.</summary>
+    public LcdMode LcdMode { get; set; } = LcdMode.Coolant;
+    public int LcdBrightness { get; set; } = 100;
+    /// <summary>0 = normal, 1 = 90°, 2 = 180°, 3 = 270°.</summary>
+    public int LcdRotation { get; set; }
     /// <summary>Download, verify and install new releases without asking (installed copies only).</summary>
     public bool AutoInstallUpdates { get; set; }
 }
