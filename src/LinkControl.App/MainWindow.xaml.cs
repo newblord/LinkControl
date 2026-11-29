@@ -131,7 +131,17 @@ public partial class MainWindow : Window
         CpuSub.Text = (s.CpuLoad is { } cl ? $"{cl:0}% load" : "")
                       + (s.CpuTemp is null ? (s.PawnIoInstalled ? " · no sensor" : " · install driver in System") : "")
                       + (s.Cpu?.PackagePower is { } cpw ? $" · {cpw:0} W" : "");
-        double rated = RatedWatts(s.PsuName);
+        double rated = RatedWatts(s.PsuModel ?? s.PsuName);
+        // Power tab and Home's system power gauge only while a supported PSU is connected (PsuName is set while it's open).
+        bool hasPsu = s.PsuName is not null;
+        var psuVis = hasPsu ? Visibility.Visible : Visibility.Collapsed;
+        if (PowerTab.Visibility != psuVis)
+        {
+            if (!hasPsu && PowerTab.IsSelected) Tabs.SelectedIndex = 0;
+            PowerTab.Visibility = psuVis;
+            HomePsuCard.Visibility = psuVis;
+            HomeGauges.Columns = hasPsu ? 4 : 3;
+        }
         if (s.Psu is { } p)
         {
             GPsu.Maximum = rated;
@@ -203,7 +213,6 @@ public partial class MainWindow : Window
         _lastSnapshot = s;
         RenderCooling(s);
         RenderLightRows();
-        PsuCurve.SetLive(ResolveTemp(_app.ActiveProfile.Psu.Curve.Source, null, s));
 
         RenderPsu(s, rated);
         RenderSettingsStatus(s);
@@ -371,36 +380,117 @@ public partial class MainWindow : Window
         var p = s.Psu;
         PsuNone.Visibility = p is null ? Visibility.Visible : Visibility.Collapsed;
         PsuPanel.Visibility = p is null ? Visibility.Collapsed : Visibility.Visible;
+        PsuFanGrid.Visibility = p is null ? Visibility.Collapsed : Visibility.Visible;
+        // The name from Home (if renamed), with the model beside it.
         PsuName.Text = s.PsuName ?? "Power supply";
+        PsuModel.Text = s.PsuModel is { } model && model != s.PsuName ? model : "";
         if (p is null) return;
 
         double load = p.OutputWatts / rated * 100;
         GLoad.Value = load;
         GLoad.Text = $"{load:0}%";
-        GLoad.SubText = $"{p.OutputWatts:0} W";
+        GLoad.SubText = $"{p.OutputWatts:0} W of {rated:0}";
         GEff.Value = p.EfficiencyPercent ?? 0;
         GEff.Text = p.EfficiencyPercent is { } e ? $"{e:0}%" : "–";
         GEff.SubText = p.InputWatts is { } w ? $"{w:0} W in" : null;
         SetTempGauge(GPsuTemp, p.CaseTempC, 50, 60, "0");
         GPsuTemp.SubText = $"VRM {p.VrmTempC:0}°";
 
+        // Rails, with roughly how loaded each is. Limits are typical Corsair labels: +12V carries the full
+        // rating; the minor rails are 25 A each on 1000 W+ units and 20 A below that.
         var railV = new[] { Rail0V, Rail1V, Rail2V };
         var railS = new[] { Rail0S, Rail1S, Rail2S };
-        for (int i = 0; i < 3 && i < p.Rails.Count; i++)
+        var railBar = new[] { Rail0Bar, Rail1Bar, Rail2Bar };
+        var railP = new[] { Rail0P, Rail1P, Rail2P };
+        double minor = rated >= 1000 ? 25 : 20;
+        for (int i = 0; i < 3; i++)
         {
-            railV[i].Text = $"{p.Rails[i].Volts:0.00} V";
-            railS[i].Text = $"{p.Rails[i].Amps:0.00} A · {p.Rails[i].Watts:0.0} W";
+            if (i >= p.Rails.Count) { railV[i].Text = "–"; railS[i].Text = ""; railBar[i].Value = 0; railP[i].Text = ""; continue; }
+            var r = p.Rails[i];
+            double limit = i == 0 ? rated / 12 : minor;
+            double pct = Math.Clamp(r.Amps / limit * 100, 0, 100);
+            railV[i].Text = $"{r.Volts:0.00} V";
+            railS[i].Text = $"{r.Amps:0.0} A · {r.Watts:0} W";
+            railBar[i].Value = pct;
+            railBar[i].Foreground = pct >= 85 ? Theme.Red : pct >= 65 ? Theme.Amber : Theme.Cyan;
+            railP[i].Text = $"{pct:0}% of ~{limit:0} A";
+            railP[i].ToolTip = "Approximate: based on the usual rail limits for this wattage, not read from the PSU.";
         }
 
-        PsuLabels.Text = string.Join("\n", "Input", "From wall", "Fan", "Fan mode", "+12V OCP", "Uptime", "Lifetime");
+        PsuLabels.Text = string.Join("\n", "Input", "From wall", "Fan", "+12V OCP", "Uptime", "Lifetime");
         PsuValues.Text = string.Join("\n",
             $"{p.InputVolts:0.0} V",
             p.InputWatts is { } pin ? $"{pin:0} W (estimated)" : "–",
-            $"{p.FanRpm:0} rpm",
-            p.FanSoftwareMode ? "software" : "hardware",
+            p.FanRpm > 0 ? $"{p.FanRpm:N0} rpm" : "stopped",
             p.MultiRailOcp ? "multi-rail" : "single-rail",
             $"{(int)p.Uptime.TotalDays} d {p.Uptime.Hours} h",
             $"{p.TotalUptime.TotalHours:N0} h");
+
+        RenderEnergy();
+        RenderPowerChart();
+        RenderPsuFan(s);
+    }
+
+    private TimeSpan PowerWindow => PowerWin60.IsChecked == true ? TimeSpan.FromMinutes(60)
+        : PowerWin30.IsChecked == true ? TimeSpan.FromMinutes(30) : TimeSpan.FromMinutes(10);
+
+    private void PowerWindow_Checked(object sender, RoutedEventArgs e) { if (IsLoaded) RenderPowerChart(); }
+
+    private void RenderPowerChart()
+    {
+        var now = DateTime.Now;
+        var samples = _app.Power.Samples(PowerWindow, now);
+        PowerChart.SetData(samples, PowerWindow, now);
+        if (samples.Count == 0) { PowerStats.Text = ""; return; }
+        var outW = samples.Select(x => x.OutputWatts).ToList();
+        PowerStats.Text = $"Output over this period: min {outW.Min():0} W · average {outW.Average():0} W · max {outW.Max():0} W";
+    }
+
+    private void RenderEnergy()
+    {
+        var now = DateTime.Now;
+        var set = _app.Settings;
+        double today = _app.Power.KwhOn(now), session = _app.Power.SessionKwh;
+        double week = _app.Power.KwhLastDays(now, 7), month = _app.Power.KwhLastDays(now, 30);
+        bool price = set.EnergyPricePerKwh > 0;
+        string Cost(double kwh) => price ? $" · {set.EnergyCurrency}{kwh * set.EnergyPricePerKwh:0.00}" : "";
+
+        EnergyToday.Text = Kwh(today);
+        EnergyTodayCost.Text = price ? $"{set.EnergyCurrency}{today * set.EnergyPricePerKwh:0.00} so far" : "";
+        EnergyTodayCost.Visibility = price ? Visibility.Visible : Visibility.Collapsed;
+        EnergyValues.Text = string.Join("\n", Kwh(session) + Cost(session), Kwh(week) + Cost(week), Kwh(month) + Cost(month));
+        EnergyHint.Visibility = price ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    private static string Kwh(double kwh) => kwh < 1 ? $"{kwh * 1000:0} Wh" : $"{kwh:0.00} kWh";
+
+    /// <summary>PSU fan status line, and the live marker on the curve in Curve mode.</summary>
+    private void RenderPsuFan(EngineSnapshot s)
+    {
+        if (s.Psu is not { } p) return;
+        var cfg = _app.ActiveProfile.Psu;
+        string rpm = p.FanRpm > 0 ? $"{p.FanRpm:N0} rpm" : "stopped";
+        switch (cfg.FanMode)
+        {
+            case PsuFanMode.Fixed:
+                PsuFanStatus.Text = $"Fixed at {cfg.FixedDuty}% · fan {rpm}";
+                break;
+            case PsuFanMode.Curve:
+            {
+                double? t = ResolveTemp(cfg.Curve.Source, null, s);
+                string src = cfg.Curve.Source == SensorSource.CpuGpuMax ? "CPU/GPU" : DisplayNames.Of(cfg.Curve.Source);
+                PsuFanStatus.Text = t is { } tc
+                    ? $"{src} {tc:0.0} °C → curve {Math.Max(30, cfg.Curve.Evaluate(tc))}% · fan {rpm}"
+                    : $"{src}: no reading · fan {rpm}";
+                PsuCurve.SetLive(t, null, src);
+                break;
+            }
+            default:
+                PsuFanStatus.Text = p.FanRpm > 0
+                    ? $"The PSU controls its own fan: {rpm} at {p.CaseTempC:0} °C."
+                    : $"The PSU controls its own fan: stopped (zero-RPM) at {p.CaseTempC:0} °C.";
+                break;
+        }
     }
 
     private void ReportProblem_Click(object sender, RoutedEventArgs e) => _app.ReportProblem();
@@ -1164,11 +1254,14 @@ public partial class MainWindow : Window
         PsuFixedLabel.Text = $"Fixed speed: {s.FixedDuty}%";
         PsuCurveSource.SelectedItem = s.Curve.Source;
         PsuCurve.Settings = s.Curve;
+        bool curve = s.FanMode == PsuFanMode.Curve;
         PsuFixedPanel.Visibility = s.FanMode == PsuFanMode.Fixed ? Visibility.Visible : Visibility.Collapsed;
-        PsuCurvePanel.Visibility = s.FanMode == PsuFanMode.Curve ? Visibility.Visible : Visibility.Collapsed;
-        PsuCurveCard.Opacity = s.FanMode == PsuFanMode.Curve ? 1 : 0.35;
-        PsuCurve.IsEnabled = s.FanMode == PsuFanMode.Curve;
+        PsuCurvePanel.Visibility = curve ? Visibility.Visible : Visibility.Collapsed;
+        // The curve only matters in Curve mode; otherwise the fan card takes the whole row.
+        PsuCurveCard.Visibility = curve ? Visibility.Visible : Visibility.Collapsed;
+        Grid.SetColumnSpan(PsuFanCard, curve ? 1 : 2);
         _loading = false;
+        if (_snap is { } snap) RenderPsuFan(snap);
         RenderProfileSummary();
     }
 
@@ -1216,7 +1309,31 @@ public partial class MainWindow : Window
         SetAutoUpdate.IsChecked = s.AutoInstallUpdates;
         SetCritical.Value = s.CriticalCoolantC;
         SetCriticalLabel.Text = $"Critical coolant temperature: {s.CriticalCoolantC:0} °C";
+        SetCurrency.Text = s.EnergyCurrency;
+        SetPrice.Text = s.EnergyPricePerKwh.ToString("0.####", System.Globalization.CultureInfo.CurrentCulture);
         _loading = false;
+    }
+
+    private void SetEnergyPrice_KeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Enter) SetEnergyPrice_Commit(sender, e);
+    }
+
+    private void SetEnergyPrice_Commit(object sender, RoutedEventArgs e)
+    {
+        if (_loading) return;
+        var s = _app.Settings;
+        // Accept "0.15" or "0,15" whatever the regional settings.
+        var text = SetPrice.Text.Trim().Replace(',', '.');
+        double price = double.TryParse(text, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var v) && v >= 0 && v < 100
+            ? v : s.EnergyPricePerKwh;
+        var currency = SetCurrency.Text.Trim();
+        SetPrice.Text = price.ToString("0.####", System.Globalization.CultureInfo.CurrentCulture);
+        if (price == s.EnergyPricePerKwh && currency == s.EnergyCurrency) return;
+        s.EnergyPricePerKwh = price;
+        s.EnergyCurrency = currency;
+        _app.SaveSettings();
+        RenderEnergy();
     }
 
     private void SetGeneric_Click(object sender, RoutedEventArgs e)

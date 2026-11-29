@@ -16,6 +16,8 @@ public partial class App : Application
     private Forms.NotifyIcon? _tray;
 
     public ProfileStore Store { get; private set; } = null!;
+    /// <summary>Power history and energy per day, fed from every engine snapshot that has PSU readings.</summary>
+    public LinkControl.Core.Power.PowerMeter Power { get; private set; } = null!;
     public AppSettings Settings { get; private set; } = null!;
     public List<Profile> Profiles { get; private set; } = [];
     public Profile ActiveProfile { get; private set; } = null!;
@@ -52,6 +54,8 @@ public partial class App : Application
         // --demo is a one-off override and is never written back to settings.json.
         IsDemo = Settings.DemoMode || e.Args.Contains("--demo");
         Engine = new ControlEngine(ActiveProfile, Settings, IsDemo);
+        Power = new LinkControl.Core.Power.PowerMeter(Path.Combine(Store.Root, "energy.json"));
+        Engine.Updated += snap => { if (snap.Psu is { } psu) Power.Add(DateTime.Now, psu.OutputWatts, psu.InputWatts); };
         Engine.Start();
         Lcd = new LcdService(this);
         Lcd.Start();
@@ -184,6 +188,7 @@ public partial class App : Application
     protected override void OnExit(ExitEventArgs e)
     {
         Lcd?.Dispose();      // screens go back to their own content
+        Power?.Save(DateTime.Now);
         Engine?.Stop();
         ReleaseSingleInstance();
         base.OnExit(e);

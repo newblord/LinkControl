@@ -126,6 +126,10 @@ public sealed class AppSettings
     public int LcdRotation { get; set; }
     /// <summary>Download, verify and install new releases without asking (installed copies only).</summary>
     public bool AutoInstallUpdates { get; set; }
+    /// <summary>Electricity price per kWh for the Power screen's cost estimate; 0 hides the cost.</summary>
+    public double EnergyPricePerKwh { get; set; }
+    /// <summary>Shown before the cost, e.g. "$", "€", "£".</summary>
+    public string EnergyCurrency { get; set; } = "$";
 }
 
 public static class Defaults

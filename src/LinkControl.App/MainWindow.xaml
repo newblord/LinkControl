@@ -97,7 +97,7 @@
                             </StackPanel>
                         </Border>
 
-                        <UniformGrid Columns="4">
+                        <UniformGrid x:Name="HomeGauges" Columns="3">
                             <Border Style="{StaticResource Card}">
                                 <StackPanel>
                                     <c:RingGauge x:Name="GCoolant" Width="150" Height="150" Thickness="13" Maximum="60"/>
@@ -119,7 +119,7 @@
                                     <TextBlock x:Name="CpuSub" Style="{StaticResource Label}" HorizontalAlignment="Center"/>
                                 </StackPanel>
                             </Border>
-                            <Border Style="{StaticResource Card}">
+                            <Border x:Name="HomePsuCard" Style="{StaticResource Card}" Visibility="Collapsed">
                                 <StackPanel>
                                     <c:RingGauge x:Name="GPsu" Width="150" Height="150" Thickness="13" Maximum="1000" Fill="{StaticResource Amber}"/>
                                     <TextBlock Text="System power" Style="{StaticResource GaugeLabel}"/>
@@ -498,82 +498,150 @@
             </TabItem>
 
             <!-- ===================== POWER -->
-            <TabItem Header="Power" Tag="&#xE945;">
-                <ScrollViewer VerticalScrollBarVisibility="Auto">
+            <!-- Shown only while a supported Corsair PSU is connected. -->
+            <TabItem x:Name="PowerTab" Header="Power" Tag="&#xE945;" Visibility="Collapsed">
+                <ScrollViewer VerticalScrollBarVisibility="Auto" Focusable="False" FocusVisualStyle="{x:Null}">
                     <StackPanel>
-                        <TextBlock x:Name="PsuName" Text="Power supply" Style="{StaticResource H1}"/>
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock x:Name="PsuName" Text="Power supply" Style="{StaticResource H1}"/>
+                            <!-- The model, when the PSU has been renamed on Home. -->
+                            <TextBlock x:Name="PsuModel" Style="{StaticResource Label}" FontSize="13" VerticalAlignment="Top" Margin="10,8,0,0"/>
+                        </StackPanel>
                         <TextBlock x:Name="PsuNone" Foreground="{StaticResource Muted}" TextWrapping="Wrap" Margin="0,0,0,14" Text="No supported Corsair PSU connected (or iCUE is using it)."/>
                         <StackPanel x:Name="PsuPanel">
-                            <UniformGrid Columns="3">
+                            <UniformGrid Columns="4">
                                 <Border Style="{StaticResource Card}">
                                     <StackPanel>
-                                        <c:RingGauge x:Name="GLoad" Width="150" Height="150" Thickness="13" Fill="{StaticResource Amber}"/>
+                                        <c:RingGauge x:Name="GLoad" Width="140" Height="140" Thickness="12" Fill="{StaticResource Amber}"/>
                                         <TextBlock Text="Load" Style="{StaticResource GaugeLabel}"/>
                                     </StackPanel>
                                 </Border>
                                 <Border Style="{StaticResource Card}">
                                     <StackPanel>
-                                        <c:RingGauge x:Name="GEff" Width="150" Height="150" Thickness="13" Fill="{StaticResource Green}"/>
+                                        <c:RingGauge x:Name="GEff" Width="140" Height="140" Thickness="12" Fill="{StaticResource Green}"/>
                                         <TextBlock Text="Efficiency" Style="{StaticResource GaugeLabel}"/>
                                     </StackPanel>
                                 </Border>
                                 <Border Style="{StaticResource Card}">
                                     <StackPanel>
-                                        <c:RingGauge x:Name="GPsuTemp" Width="150" Height="150" Thickness="13" Maximum="70"/>
+                                        <c:RingGauge x:Name="GPsuTemp" Width="140" Height="140" Thickness="12" Maximum="70"/>
                                         <TextBlock Text="Temperature" Style="{StaticResource GaugeLabel}"/>
                                     </StackPanel>
                                 </Border>
-                            </UniformGrid>
-                            <Grid>
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="3*"/>
-                                    <ColumnDefinition Width="2*"/>
-                                </Grid.ColumnDefinitions>
+                                <!-- Energy: what the PC drew from the wall today, this session, and recently, with an optional cost. -->
                                 <Border Style="{StaticResource Card}">
-                                    <UniformGrid Columns="3">
-                                        <StackPanel HorizontalAlignment="Center">
-                                            <TextBlock Text="+12V" Style="{StaticResource Label}" HorizontalAlignment="Center"/>
-                                            <TextBlock x:Name="Rail0V" Style="{StaticResource Big}" FontSize="22" HorizontalAlignment="Center"/>
-                                            <TextBlock x:Name="Rail0S" Style="{StaticResource Label}" HorizontalAlignment="Center"/>
-                                        </StackPanel>
-                                        <StackPanel HorizontalAlignment="Center">
-                                            <TextBlock Text="+5V" Style="{StaticResource Label}" HorizontalAlignment="Center"/>
-                                            <TextBlock x:Name="Rail1V" Style="{StaticResource Big}" FontSize="22" HorizontalAlignment="Center"/>
-                                            <TextBlock x:Name="Rail1S" Style="{StaticResource Label}" HorizontalAlignment="Center"/>
-                                        </StackPanel>
-                                        <StackPanel HorizontalAlignment="Center">
-                                            <TextBlock Text="+3.3V" Style="{StaticResource Label}" HorizontalAlignment="Center"/>
-                                            <TextBlock x:Name="Rail2V" Style="{StaticResource Big}" FontSize="22" HorizontalAlignment="Center"/>
-                                            <TextBlock x:Name="Rail2S" Style="{StaticResource Label}" HorizontalAlignment="Center"/>
-                                        </StackPanel>
-                                    </UniformGrid>
+                                    <StackPanel>
+                                        <TextBlock Text="Energy today" Style="{StaticResource Label}"/>
+                                        <TextBlock x:Name="EnergyToday" FontSize="30" FontWeight="SemiBold" Margin="0,2,0,0"/>
+                                        <TextBlock x:Name="EnergyTodayCost" Foreground="{StaticResource Amber}" FontSize="14"/>
+                                        <Grid Margin="0,12,0,0" HorizontalAlignment="Left">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="Auto"/>
+                                                <ColumnDefinition Width="Auto"/>
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock x:Name="EnergyLabels" Foreground="{StaticResource Muted}" LineHeight="21" Margin="0,0,14,0"
+                                                       Text="This session&#x0a;Last 7 days&#x0a;Last 30 days"/>
+                                            <TextBlock x:Name="EnergyValues" Grid.Column="1" LineHeight="21"/>
+                                        </Grid>
+                                        <TextBlock x:Name="EnergyHint" Style="{StaticResource Label}" TextWrapping="Wrap" Margin="0,8,0,0"
+                                                   Text="Set your electricity price in Settings to see the cost."/>
+                                    </StackPanel>
                                 </Border>
-                                <Border Grid.Column="1" Style="{StaticResource Card}">
-                                    <Grid>
+                            </UniformGrid>
+
+                            <!-- Rails (with how loaded each is) and the PSU's other readings, in one card. -->
+                            <Border Style="{StaticResource Card}">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="3*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                        <ColumnDefinition Width="2*"/>
+                                    </Grid.ColumnDefinitions>
+                                    <Grid x:Name="RailGrid">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="60"/>
+                                            <ColumnDefinition Width="90"/>
+                                            <ColumnDefinition Width="140"/>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="110"/>
+                                        </Grid.ColumnDefinitions>
+                                        <Grid.RowDefinitions>
+                                            <RowDefinition Height="34"/>
+                                            <RowDefinition Height="34"/>
+                                            <RowDefinition Height="34"/>
+                                        </Grid.RowDefinitions>
+                                        <TextBlock Text="+12V" Foreground="{StaticResource Muted}" VerticalAlignment="Center"/>
+                                        <TextBlock Grid.Row="1" Text="+5V" Foreground="{StaticResource Muted}" VerticalAlignment="Center"/>
+                                        <TextBlock Grid.Row="2" Text="+3.3V" Foreground="{StaticResource Muted}" VerticalAlignment="Center"/>
+                                        <TextBlock x:Name="Rail0V" Grid.Column="1" FontSize="18" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                                        <TextBlock x:Name="Rail1V" Grid.Row="1" Grid.Column="1" FontSize="18" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                                        <TextBlock x:Name="Rail2V" Grid.Row="2" Grid.Column="1" FontSize="18" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                                        <TextBlock x:Name="Rail0S" Grid.Column="2" Style="{StaticResource Label}" VerticalAlignment="Center"/>
+                                        <TextBlock x:Name="Rail1S" Grid.Row="1" Grid.Column="2" Style="{StaticResource Label}" VerticalAlignment="Center"/>
+                                        <TextBlock x:Name="Rail2S" Grid.Row="2" Grid.Column="2" Style="{StaticResource Label}" VerticalAlignment="Center"/>
+                                        <ProgressBar x:Name="Rail0Bar" Grid.Column="3" Style="{StaticResource Meter}" VerticalAlignment="Center" Margin="0,0,12,0"/>
+                                        <ProgressBar x:Name="Rail1Bar" Grid.Row="1" Grid.Column="3" Style="{StaticResource Meter}" VerticalAlignment="Center" Margin="0,0,12,0"/>
+                                        <ProgressBar x:Name="Rail2Bar" Grid.Row="2" Grid.Column="3" Style="{StaticResource Meter}" VerticalAlignment="Center" Margin="0,0,12,0"/>
+                                        <TextBlock x:Name="Rail0P" Grid.Column="4" Style="{StaticResource Label}" VerticalAlignment="Center"/>
+                                        <TextBlock x:Name="Rail1P" Grid.Row="1" Grid.Column="4" Style="{StaticResource Label}" VerticalAlignment="Center"/>
+                                        <TextBlock x:Name="Rail2P" Grid.Row="2" Grid.Column="4" Style="{StaticResource Label}" VerticalAlignment="Center"/>
+                                    </Grid>
+                                    <Border Grid.Column="1" Width="1" Background="{StaticResource PanelBorder}" Margin="20,0"/>
+                                    <Grid Grid.Column="2">
                                         <Grid.ColumnDefinitions>
                                             <ColumnDefinition Width="110"/>
                                             <ColumnDefinition Width="*"/>
                                         </Grid.ColumnDefinitions>
-                                        <TextBlock x:Name="PsuLabels" Foreground="{StaticResource Muted}" LineHeight="22"/>
-                                        <TextBlock x:Name="PsuValues" Grid.Column="1" LineHeight="22"/>
+                                        <TextBlock x:Name="PsuLabels" Foreground="{StaticResource Muted}" LineHeight="20"/>
+                                        <TextBlock x:Name="PsuValues" Grid.Column="1" LineHeight="20"/>
                                     </Grid>
-                                </Border>
-                            </Grid>
+                                </Grid>
+                            </Border>
+
+                            <!-- Power over time. -->
+                            <Border Style="{StaticResource Card}">
+                                <DockPanel>
+                                    <DockPanel DockPanel.Dock="Top" Margin="0,0,0,8">
+                                        <WrapPanel DockPanel.Dock="Right">
+                                            <RadioButton x:Name="PowerWin10" Style="{StaticResource Chip}" GroupName="PowerWin" Content="10 min" IsChecked="True" Checked="PowerWindow_Checked"/>
+                                            <RadioButton x:Name="PowerWin30" Style="{StaticResource Chip}" GroupName="PowerWin" Content="30 min" Checked="PowerWindow_Checked"/>
+                                            <RadioButton x:Name="PowerWin60" Style="{StaticResource Chip}" GroupName="PowerWin" Content="60 min" Checked="PowerWindow_Checked"/>
+                                        </WrapPanel>
+                                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                            <TextBlock Text="Power history" FontSize="16" FontWeight="SemiBold"/>
+                                            <Rectangle Width="14" Height="3" Fill="{StaticResource Amber}" VerticalAlignment="Center" Margin="18,0,6,0"/>
+                                            <TextBlock Text="Output" Style="{StaticResource Label}" VerticalAlignment="Center"/>
+                                            <Rectangle Width="14" Height="2" Fill="{StaticResource Text}" VerticalAlignment="Center" Margin="14,0,6,0"/>
+                                            <TextBlock Text="From the wall" Style="{StaticResource Label}" VerticalAlignment="Center"/>
+                                            <TextBlock x:Name="PowerStats" Style="{StaticResource Label}" VerticalAlignment="Center" Margin="24,0,0,0"/>
+                                        </StackPanel>
+                                    </DockPanel>
+                                    <c:PowerChart x:Name="PowerChart" Height="240"/>
+                                </DockPanel>
+                            </Border>
                         </StackPanel>
-                        <Grid Height="320">
+
+                        <!-- PSU fan: the curve editor only appears in Curve mode. -->
+                        <Grid x:Name="PsuFanGrid">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="300"/>
                                 <ColumnDefinition Width="*"/>
                             </Grid.ColumnDefinitions>
-                            <Border Style="{StaticResource Card}">
+                            <Border x:Name="PsuFanCard" Style="{StaticResource Card}">
                                 <StackPanel>
-                                    <TextBlock Text="PSU fan" Style="{StaticResource Label}"/>
+                                    <TextBlock Text="PSU fan" FontSize="16" FontWeight="SemiBold"/>
                                     <WrapPanel Margin="0,8,0,0">
                                         <RadioButton x:Name="PsuModeHw" Style="{StaticResource Chip}" GroupName="PsuMode" Content="Hardware" Checked="PsuMode_Checked"/>
                                         <RadioButton x:Name="PsuModeFixed" Style="{StaticResource Chip}" GroupName="PsuMode" Content="Fixed" Checked="PsuMode_Checked"/>
                                         <RadioButton x:Name="PsuModeCurve" Style="{StaticResource Chip}" GroupName="PsuMode" Content="Curve" Checked="PsuMode_Checked"/>
                                     </WrapPanel>
-                                    <StackPanel x:Name="PsuFixedPanel">
+                                    <Border Background="#2A2113" BorderBrush="#5A4320" BorderThickness="1" CornerRadius="8" Padding="10,6" Margin="0,8,0,0" HorizontalAlignment="Left">
+                                        <DockPanel>
+                                            <Ellipse Width="8" Height="8" Fill="{StaticResource Amber}" VerticalAlignment="Top" Margin="0,6,0,0"/>
+                                            <TextBlock x:Name="PsuFanStatus" Foreground="{StaticResource Amber}" Margin="8,0,0,0" TextWrapping="Wrap"/>
+                                        </DockPanel>
+                                    </Border>
+                                    <StackPanel x:Name="PsuFixedPanel" MaxWidth="420" HorizontalAlignment="Left" MinWidth="260">
                                         <TextBlock x:Name="PsuFixedLabel" Text="Fixed speed" Style="{StaticResource FieldLabel}"/>
                                         <Slider x:Name="PsuFixed" Minimum="30" Maximum="100" TickFrequency="5" IsSnapToTickEnabled="True" ValueChanged="PsuFixed_ValueChanged"/>
                                     </StackPanel>
@@ -585,9 +653,9 @@
                                                Text="Hardware mode lets the PSU run its own zero-RPM curve. Software speeds have a 30% minimum. On exit the PSU goes back to hardware mode."/>
                                 </StackPanel>
                             </Border>
-                            <Border Grid.Column="1" Style="{StaticResource Card}" x:Name="PsuCurveCard">
+                            <Border Grid.Column="1" Style="{StaticResource Card}" x:Name="PsuCurveCard" Height="320">
                                 <DockPanel>
-                                    <TextBlock DockPanel.Dock="Top" Text="PSU fan curve" Style="{StaticResource Label}" Margin="0,0,0,10"/>
+                                    <TextBlock DockPanel.Dock="Top" Text="PSU fan curve: drag points, double-click to add, right-click to remove" Style="{StaticResource Label}" Margin="0,0,0,10"/>
                                     <local:CurveEditor x:Name="PsuCurve" MinTemp="20" MaxTemp="80" MinDuty="30"/>
                                 </DockPanel>
                             </Border>
@@ -878,6 +946,16 @@
                                           ToolTip="Let LinkControl drive the RGB of a Commander CORE / CORE XT / ST. This keeps the controller in software mode. Off: it keeps the lighting saved in it."/>
                                 <TextBlock x:Name="SetCriticalLabel" Text="Critical coolant temperature" Style="{StaticResource FieldLabel}"/>
                                 <Slider x:Name="SetCritical" Minimum="45" Maximum="65" TickFrequency="1" IsSnapToTickEnabled="True" ValueChanged="SetCritical_ValueChanged"/>
+                                <TextBlock Text="Electricity price" Style="{StaticResource FieldLabel}"/>
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBox x:Name="SetCurrency" Width="44" MaxLength="4" ToolTip="Currency symbol, e.g. $, €, £"
+                                             LostFocus="SetEnergyPrice_Commit" KeyDown="SetEnergyPrice_KeyDown"/>
+                                    <TextBox x:Name="SetPrice" Width="90" Margin="6,0,0,0" ToolTip="Price per kWh from your electricity bill. 0 hides the cost."
+                                             LostFocus="SetEnergyPrice_Commit" KeyDown="SetEnergyPrice_KeyDown"/>
+                                    <TextBlock Text="per kWh" Style="{StaticResource Label}" VerticalAlignment="Center" Margin="8,0,0,0"/>
+                                </StackPanel>
+                                <TextBlock Foreground="{StaticResource Muted}" TextWrapping="Wrap" Margin="0,4,0,0" FontSize="12"
+                                           Text="Used for the cost estimate on the Power screen. Leave at 0 to show energy only."/>
                                 <TextBlock Text="Devices" Style="{StaticResource FieldLabel}"/>
                                 <TextBlock x:Name="SetDevicesText" TextWrapping="Wrap"/>
                                 <TextBlock Foreground="{StaticResource Muted}" TextWrapping="Wrap" Margin="0,12,0,0" FontSize="12"
