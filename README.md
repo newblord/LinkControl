@@ -13,12 +13,15 @@ CPU or GPU temperature, runs RGB effects, and shows live system sensors on a coc
 ![Home screen](docs/screenshots/home.png)
 
 <p>
-  <img src="docs/screenshots/cooling.png" width="49%" alt="Cooling: fan curve editor">
-  <img src="docs/screenshots/lighting.png" width="49%" alt="Lighting: effects and live LED preview">
+  <img src="docs/screenshots/cooling.png" width="49%" alt="Cooling: fans and pumps by group, profiles, and the fan curve with live readings">
+  <img src="docs/screenshots/lighting.png" width="49%" alt="Lighting: effects, colours and a live preview drawn like the hardware">
 </p>
 <p>
-  <img src="docs/screenshots/power.png" width="49%" alt="Power: HXi PSU monitoring">
-  <img src="docs/screenshots/system.png" width="49%" alt="System: CPU, GPU and sensors">
+  <img src="docs/screenshots/power.png" width="49%" alt="Power: HXi PSU load, rails, power history and energy">
+  <img src="docs/screenshots/system.png" width="49%" alt="System: CPU and GPU with history graphs, memory, and sensors by device">
+</p>
+<p>
+  <img src="docs/screenshots/settings.png" width="49%" alt="Settings: general, devices, lighting hardware, LCD, updates and the log">
 </p>
 
 <sub>Screenshots are from demo mode (<code>--demo</code>), which simulates the hardware.</sub>
