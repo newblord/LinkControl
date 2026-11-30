@@ -39,8 +39,12 @@ public sealed record EngineSnapshot(
     IReadOnlyList<HardwareInfo> Hardware,
     bool PawnIoInstalled,
     IReadOnlyList<ControllerInfo> Controllers,
-    string? PsuModel = null)
+    string? PsuModel = null,
+    IReadOnlyList<string>? ConflictingSoftware = null)
 {
+    /// <summary>Other Corsair software (iCUE, ...) is running, so LinkControl has handed the devices back and is waiting.</summary>
+    public bool Paused => ConflictingSoftware is { Count: > 0 };
+
     /// <summary>Any cooling hardware (LINK hub or another controller) is connected.</summary>
     public bool AnyCoolingConnected => HubConnected || Controllers.Count > 0;
 }
@@ -86,6 +90,15 @@ public sealed class ControlEngine : IDisposable
     private bool _memoryScanned;
     private const string MemoryKey = "DRAM";
 
+    // Other software driving the same hardware (see ConflictingSoftware). While any runs, every device is released.
+    private IReadOnlyList<string> _conflicts = [];
+    // A hub that refuses software control is left alone for a while instead of being retried every 5 s.
+    private DateTime _hubRetryAt = DateTime.MinValue;
+    private bool _hubRefusedLogged;
+
+    /// <summary>Finds conflicting software; replaceable for tests. Demo mode has no real hardware to protect.</summary>
+    internal Func<IReadOnlyList<string>> ConflictCheck { get; set; }
+
     private sealed class ControllerSlot(ICoolingController controller)
     {
         public ICoolingController C { get; } = controller;
@@ -106,6 +119,7 @@ public sealed class ControlEngine : IDisposable
         _rgbMemory = settings.RgbMemory;
         _adapters = new(settings.LinkAdapters);
         _names = new(settings.DeviceNames);
+        ConflictCheck = _demo ? () => [] : ConflictingSoftware.Running;
     }
 
     public event Action<EngineSnapshot>? Updated;
@@ -224,12 +238,17 @@ public sealed class ControlEngine : IDisposable
     private void CoolingLoop()
     {
         var ct = _cts.Token;
-        DateTime nextConnect = DateTime.MinValue;
+        DateTime nextConnect = DateTime.MinValue, nextConflictCheck = DateTime.MinValue;
         while (!ct.IsCancellationRequested)
         {
             var started = DateTime.UtcNow;
             try
             {
+                if (DateTime.UtcNow >= nextConflictCheck)
+                {
+                    CheckConflicts();
+                    nextConflictCheck = DateTime.UtcNow.AddSeconds(2);
+                }
                 if (DateTime.UtcNow >= nextConnect)
                 {
                     EnsureConnected();
@@ -246,6 +265,39 @@ public sealed class ControlEngine : IDisposable
         }
     }
 
+    /// <summary>
+    /// Hand every device back to hardware control as soon as iCUE (or similar) appears, and reconnect once it's gone.
+    /// Two programs driving one LINK hub can leave it refusing all control, even across power cycles.
+    /// </summary>
+    internal void CheckConflicts()
+    {
+        IReadOnlyList<string> found;
+        try { found = ConflictCheck(); }
+        catch { found = []; }
+        bool was = _conflicts.Count > 0;
+        _conflicts = found;
+        if (found.Count > 0)
+        {
+            if (!was) Log($"{string.Join(", ", found)} running: Corsair devices handed back to hardware control until it's closed");
+            lock (_deviceLock) ReleaseDevices();
+        }
+        else if (was) Log("Other Corsair software closed: reconnecting");
+    }
+
+    private void ReleaseDevices()
+    {
+        if (_hub is not null) DisconnectHub();
+        foreach (var key in _controllers.Keys.ToList()) DisconnectController(key);
+        if (_psu is not null)
+        {
+            try { _psu.SetFanHardwareMode(); } catch { }
+            _psu.Dispose();
+            _psu = null;
+            _psuStatus = null;
+        }
+        _memoryScanned = false;   // scan again on reconnect
+    }
+
     private void EnsureConnected()
     {
         lock (_deviceLock)
@@ -259,11 +311,14 @@ public sealed class ControlEngine : IDisposable
                 catch (Exception ex) { LogError($"System sensors unavailable", ex); _sensors = new NullSensors(); }
             }
 
-            if (_hub is null)
+            // Leave the hardware alone while other Corsair software runs.
+            if (_conflicts.Count > 0) return;
+
+            if (_hub is null && DateTime.UtcNow >= _hubRetryAt)
             {
+                ILinkHub? hub = null;
                 try
                 {
-                    ILinkHub? hub = null;
                     if (_demo) hub = new SimulatedLinkHub();
                     else if (DeviceScanner.FindLinkHub() is { } dev) hub = new LinkHub(HidSharpTransport.Open(dev), Log);
                     if (hub is not null)
@@ -275,15 +330,24 @@ public sealed class ControlEngine : IDisposable
                         _lastDutyWrite = DateTime.MinValue;
                         _lightingDirty = true;
                         Log($"Connected: {hub.Name} ({hub.Devices.Count} devices)");
+                        _hubRefusedLogged = false;
                         // Black frame first; QX+RX chains misbehave without the gap.
                         hub.WriteColors(new byte[hub.Devices.Sum(d => d.LedCount) * 3]);
                         Thread.Sleep(40);
                     }
                 }
+                catch (HubRefusedException ex)
+                {
+                    // Don't keep poking a hub that's in a fault state or controlled by something else.
+                    if (!_hubRefusedLogged) Log(ex.Message + " Trying again every minute.");
+                    _hubRefusedLogged = true;
+                    _hubRetryAt = DateTime.UtcNow.AddMinutes(1);
+                    CloseFailedHub(hub);
+                }
                 catch (Exception ex)
                 {
                     LogError($"LINK hub connect failed", ex);
-                    DisconnectHub();
+                    CloseFailedHub(hub);
                 }
             }
 
@@ -643,7 +707,7 @@ public sealed class ControlEngine : IDisposable
             fail.Count > 0, fail.Count > 0 ? string.Join("; ", fail.Distinct()) : null,
             profile.Name,
             sensors?.Cpu, sensors?.Gpu, sensors?.Memory, sensors?.Hardware ?? [],
-            _pawnIo, controllerInfo, _psu is null ? null : _psuName);
+            _pawnIo, controllerInfo, _psu is null ? null : _psuName, _conflicts);
         Latest = snap;
         Updated?.Invoke(snap);
     }
@@ -790,6 +854,13 @@ public sealed class ControlEngine : IDisposable
     }
 
     // ---------------------------------------------------------------- helpers
+
+    /// <summary>A hub that failed to open: close its USB handle (it was never stored in <c>_hub</c>).</summary>
+    private void CloseFailedHub(ILinkHub? hub)
+    {
+        if (hub is not null && !ReferenceEquals(hub, _hub)) { try { hub.Dispose(); } catch { } }
+        DisconnectHub();
+    }
 
     private void DisconnectHub()
     {

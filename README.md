@@ -125,7 +125,9 @@ Every push to `main` builds a new release automatically (see [Releases](#release
 - Windows 10 or 11 (x64)
 - Administrator rights (needed to read CPU and motherboard sensors; the app asks for elevation)
 - [.NET 10 SDK](https://dotnet.microsoft.com/download) to build from source
-- **iCUE must not be running.** Only one program can drive the hardware at a time.
+- **iCUE must not be running.** Only one program can drive the hardware at a time. While iCUE, its Corsair services,
+  SignalRGB, OpenRGB or OpenLinkHub run, LinkControl hands every device back to hardware control, shows a "Paused"
+  banner, and reconnects within a few seconds of them closing.
 
 ## Building from source
 
@@ -152,8 +154,15 @@ src\LinkControl.App\bin\Release\net10.0-windows\LinkControl.exe --demo   # simul
    Set-Service CorsairService -StartupType Manual
    Set-Service CorsairDeviceControlService -StartupType Manual
    ```
-3. Optional: check your hardware with the CLI (see below).
-4. Start LinkControl.
+3. Remove iCUE's own startup entry: turn off "start with Windows" in iCUE's settings. iCUE updates can turn the
+   services back to Automatic and re-add this entry, so check again after updating iCUE.
+4. Optional: check your hardware with the CLI (see below).
+5. Start LinkControl.
+
+> **Never let iCUE and LinkControl control an iCUE LINK hub at the same time.** Their commands interleave on the hub,
+> and this has left a hub refusing all control (iCUE reports `SetProperty status: HardwareError (7)`), even after power
+> cycles and an iCUE reinstall. LinkControl now refuses to touch the hardware while iCUE is running, and leaves alone a
+> hub that rejects software control.
 
 To go back to iCUE: choose **Exit (return control to hardware)** from LinkControl's tray menu, set the two
 services back to Automatic, and start iCUE.

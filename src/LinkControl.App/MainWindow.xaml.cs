@@ -126,6 +126,14 @@ public partial class MainWindow : Window
             ? $"{string.Join(" · ", parts)} · {s.Devices.Count} devices"
             : "No Corsair cooling controller found";
         HubDot.Fill = s.AnyCoolingConnected ? Theme.Green : Theme.Red;
+        if (s.Paused)
+        {
+            var who = string.Join(", ", s.ConflictingSoftware!);
+            HubStatusText.Text = $"Paused: {who} {(s.ConflictingSoftware!.Count == 1 ? "is" : "are")} running";
+            HubDot.Fill = Theme.Amber;
+        }
+        ConflictBanner.Visibility = s.Paused ? Visibility.Visible : Visibility.Collapsed;
+        if (s.Paused) ConflictTitle.Text = $"Paused while {string.Join(", ", s.ConflictingSoftware!)} {(s.ConflictingSoftware!.Count == 1 ? "is" : "are")} running";
         double critical = _app.Settings.CriticalCoolantC;
 
         // --- Dashboard gauges
@@ -171,7 +179,7 @@ public partial class MainWindow : Window
             RebuildTargets(s.Devices);
         }
         else for (int i = 0; i < s.Devices.Count; i++) _devices[i].Update(s.Devices[i]);
-        NoDevicesText.Visibility = s.AnyCoolingConnected ? Visibility.Collapsed : Visibility.Visible;
+        NoDevicesText.Visibility = s.AnyCoolingConnected || s.Paused ? Visibility.Collapsed : Visibility.Visible;
         OtherDevicesHeader.Visibility = _devices.Any(d => d.IsOther) ? Visibility.Visible : Visibility.Collapsed;
 
         // PSU row: connected over its own USB cable, so it isn't part of s.Devices.

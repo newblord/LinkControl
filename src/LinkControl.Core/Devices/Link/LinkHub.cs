@@ -20,6 +20,14 @@ public interface ILinkHub : IDisposable
     void WriteColors(byte[] rgb);
 }
 
+/// <summary>The hub wouldn't switch to software control: another program has it, or it's in a fault state.</summary>
+public sealed class HubRefusedException(byte status) : IOException(
+    $"The LINK hub refused software control (status {status:X2}). Another program such as iCUE may be controlling it, " +
+    "or the hub is in a fault state; LinkControl leaves it alone.")
+{
+    public byte Status { get; } = status;
+}
+
 /// <summary>Driver for the Corsair iCUE LINK System Hub (USB 1B1C:0C3F).</summary>
 public sealed class LinkHub : ILinkHub
 {
@@ -47,11 +55,19 @@ public sealed class LinkHub : ILinkHub
             Firmware = $"{fw.Major}.{fw.Minor}.{fw.Build}";
             _log($"LINK hub firmware {Firmware}");
 
-            Transfer(CmdSoftwareMode);
+            // The hub answers a mode change with a status byte; anything but 0 means it refused (status 7 is the
+            // hardware error iCUE reports too). Send nothing more to a hub in that state.
+            var mode = Transfer(CmdSoftwareMode);
+            if (mode[3] != 0) throw new HubRefusedException(mode[3]);
             _open = true;
             Thread.Sleep(500);
 
-            _devices = ParseDevices(ReadEndpoint(EpDevices, DtDevices), _log);
+            var raw = ReadEndpoint(EpDevices, DtDevices);
+            _devices = ParseDevices(raw, _log);
+            // An empty list usually means the hub answered with something other than its device list (seen after
+            // iCUE was force-closed mid-session); keep the reply for problem reports.
+            if (_devices.Count == 0)
+                _log($"LINK hub listed no devices ({DataTypeOf(raw)}); reply {Convert.ToHexString(raw, 0, Math.Min(raw.Length, 48))}");
             foreach (var d in _devices)
                 _log($"  ch{d.Channel,2}: {d.Name} [{d.Serial}] leds={d.LedCount}");
 
@@ -154,6 +170,8 @@ public sealed class LinkHub : ILinkHub
         Transfer([.. CmdCloseEndpoint, endpoint]);
         return resp;
     }
+
+    private static string DataTypeOf(byte[] resp) => resp.Length >= 6 ? $"data type {resp[4]:X2} {resp[5]:X2}" : "a short reply";
 
     private byte[] WriteEndpoint(byte endpoint, byte[] dataType, byte[] data)
     {

@@ -90,6 +90,17 @@
                                             </Border>
                                         </DataTemplate>
                         </StackPanel.Resources>
+                        <!-- Shown while iCUE (or similar) runs: LinkControl has let go of the hardware and is waiting. -->
+                        <Border x:Name="ConflictBanner" Background="#33280F" BorderBrush="{StaticResource Amber}" BorderThickness="1" CornerRadius="12" Padding="16,12" Margin="0,0,14,14" Visibility="Collapsed">
+                            <DockPanel>
+                                <TextBlock Text="&#xE769;" FontFamily="{StaticResource Icons}" Foreground="{StaticResource Amber}" FontSize="18" VerticalAlignment="Top" Margin="0,1,12,0"/>
+                                <StackPanel>
+                                    <TextBlock x:Name="ConflictTitle" FontWeight="SemiBold" Foreground="{StaticResource Amber}"/>
+                                    <TextBlock Foreground="{StaticResource Text}" TextWrapping="Wrap" Margin="0,4,0,0"
+                                               Text="LinkControl has handed your Corsair devices back to their own control and is leaving them alone. Running both at once can lock up an iCUE LINK hub so that neither program can use it. Quit iCUE and stop its Corsair services (set them to Manual), and LinkControl reconnects within a few seconds."/>
+                                </StackPanel>
+                            </DockPanel>
+                        </Border>
                         <Border x:Name="FailSafeBanner" Background="#3A1717" BorderBrush="{StaticResource Warn}" BorderThickness="1" CornerRadius="12" Padding="14,10" Margin="0,0,14,14" Visibility="Collapsed">
                             <StackPanel Orientation="Horizontal">
                                 <TextBlock Text="&#xE7BA;" FontFamily="{StaticResource Icons}" Foreground="{StaticResource Warn}" FontSize="16" VerticalAlignment="Center"/>
