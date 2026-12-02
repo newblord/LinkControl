@@ -101,6 +101,19 @@
                                 </StackPanel>
                             </DockPanel>
                         </Border>
+                        <!-- Devices left alone because another program has them open or in control (any program, not only iCUE). -->
+                        <Border x:Name="BusyBanner" Background="#33280F" BorderBrush="{StaticResource Amber}" BorderThickness="1" CornerRadius="12" Padding="16,12" Margin="0,0,14,14" Visibility="Collapsed">
+                            <DockPanel>
+                                <TextBlock Text="&#xE7BA;" FontFamily="{StaticResource Icons}" Foreground="{StaticResource Amber}" FontSize="18" VerticalAlignment="Top" Margin="0,1,12,0"/>
+                                <Button x:Name="TakeOverHubButton" DockPanel.Dock="Right" Style="{StaticResource ChipButton}" Content="Take control anyway" VerticalAlignment="Center"
+                                        Margin="12,0,0,0" Click="TakeOverHub_Click" Visibility="Collapsed"
+                                        ToolTip="Use the LINK hub even though it's marked as controlled by another program. Only do this if nothing else is running; two programs driving the hub can lock it up."/>
+                                <StackPanel>
+                                    <TextBlock x:Name="BusyTitle" FontWeight="SemiBold" Foreground="{StaticResource Amber}" TextWrapping="Wrap"/>
+                                    <TextBlock x:Name="BusyText" Foreground="{StaticResource Text}" TextWrapping="Wrap" Margin="0,4,0,0"/>
+                                </StackPanel>
+                            </DockPanel>
+                        </Border>
                         <Border x:Name="FailSafeBanner" Background="#3A1717" BorderBrush="{StaticResource Warn}" BorderThickness="1" CornerRadius="12" Padding="14,10" Margin="0,0,14,14" Visibility="Collapsed">
                             <StackPanel Orientation="Horizontal">
                                 <TextBlock Text="&#xE7BA;" FontFamily="{StaticResource Icons}" Foreground="{StaticResource Warn}" FontSize="16" VerticalAlignment="Center"/>

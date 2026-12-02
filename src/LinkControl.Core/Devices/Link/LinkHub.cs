@@ -28,6 +28,10 @@ public sealed class HubRefusedException(byte status) : IOException(
     public byte Status { get; } = status;
 }
 
+/// <summary>The hub is already under software control, and not from an earlier LinkControl session.</summary>
+public sealed class HubControlledElsewhereException() : IOException(
+    "The LINK hub is already being controlled by another program; LinkControl leaves it alone.");
+
 /// <summary>Driver for the Corsair iCUE LINK System Hub (USB 1B1C:0C3F).</summary>
 public sealed class LinkHub : ILinkHub
 {
@@ -44,6 +48,11 @@ public sealed class LinkHub : ILinkHub
     }
 
     public string Name => "iCUE LINK System Hub";
+    /// <summary>
+    /// Take control even if the hub is already in software mode: set when that mode was left by an earlier LinkControl
+    /// session, or when the user chose "Take control anyway".
+    /// </summary>
+    public bool TakeOver { get; set; }
     public string Firmware { get; private set; } = "?";
     public IReadOnlyList<LinkChannelDevice> Devices => _devices;
 
@@ -54,6 +63,10 @@ public sealed class LinkHub : ILinkHub
             var fw = ParseFirmware(Transfer(CmdFirmware));
             Firmware = $"{fw.Major}.{fw.Minor}.{fw.Build}";
             _log($"LINK hub firmware {Firmware}");
+
+            // Operating mode 2 means some program already has the hub in software control. Don't fight over it.
+            var current = Transfer(CmdGetOperatingMode);
+            if (current[3] == 0 && current[4] == ModeHostControlled && !TakeOver) throw new HubControlledElsewhereException();
 
             // The hub answers a mode change with a status byte; anything but 0 means it refused (status 7 is the
             // hardware error iCUE reports too). Send nothing more to a hub in that state.

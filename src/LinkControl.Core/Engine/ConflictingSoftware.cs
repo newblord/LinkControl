@@ -21,6 +21,7 @@ public static class ConflictingSoftware
         ["SignalRgb"] = "SignalRGB",
         ["OpenRGB"] = "OpenRGB",
         ["OpenLinkHub"] = "OpenLinkHub",
+        ["liquidctl"] = "liquidctl",
     };
 
     /// <summary>The conflicting programs among these process names, each named once.</summary>

@@ -125,9 +125,14 @@ Every push to `main` builds a new release automatically (see [Releases](#release
 - Windows 10 or 11 (x64)
 - Administrator rights (needed to read CPU and motherboard sensors; the app asks for elevation)
 - [.NET 10 SDK](https://dotnet.microsoft.com/download) to build from source
-- **iCUE must not be running.** Only one program can drive the hardware at a time. While iCUE, its Corsair services,
-  SignalRGB, OpenRGB or OpenLinkHub run, LinkControl hands every device back to hardware control, shows a "Paused"
-  banner, and reconnects within a few seconds of them closing.
+- **iCUE must not be running.** Only one program can drive the hardware at a time. LinkControl checks three ways and
+  reconnects within a few seconds once the other program is gone:
+  - **Known programs:** while iCUE, its Corsair services, Corsair Link, SignalRGB, OpenRGB, OpenLinkHub or liquidctl
+    run, every device is handed back to hardware control and a "Paused" banner explains why.
+  - **Devices open elsewhere (any program):** before opening the LINK hub, the PSU or a controller, LinkControl asks
+    Windows whether another program has it open, and leaves that device alone if so.
+  - **The hub's own mode:** if the LINK hub is already under software control that LinkControl didn't set, it's left
+    alone. "Take control anyway" covers control left behind by a program that has since closed.
 
 ## Building from source
 

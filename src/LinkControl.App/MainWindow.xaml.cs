@@ -133,6 +133,20 @@ public partial class MainWindow : Window
             HubDot.Fill = Theme.Amber;
         }
         ConflictBanner.Visibility = s.Paused ? Visibility.Visible : Visibility.Collapsed;
+        var busy = s.Paused ? [] : s.BusyDevices ?? [];
+        BusyBanner.Visibility = busy.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        if (busy.Count > 0)
+        {
+            BusyTitle.Text = string.Join("\n", busy);
+            BusyText.Text = s.CanTakeOverHub
+                ? "Another program has put the hub under its control, so LinkControl is leaving it alone: two programs driving one hub can lock it up. "
+                  + "Close the other program (for example SignalRGB, OpenRGB or OpenLinkHub) and LinkControl connects within a few seconds. "
+                  + "If nothing else is running, that control was left behind by a program that has closed; Take control anyway resets it."
+                : "LinkControl doesn't share hardware with other programs, because two programs driving the same device can lock it up. "
+                  + "Close the program that's using it (for example SignalRGB, OpenRGB, FanControl, or HWiNFO or AIDA64 monitoring Corsair devices) "
+                  + "and LinkControl connects within a few seconds.";
+            TakeOverHubButton.Visibility = s.CanTakeOverHub ? Visibility.Visible : Visibility.Collapsed;
+        }
         if (s.Paused) ConflictTitle.Text = $"Paused while {string.Join(", ", s.ConflictingSoftware!)} {(s.ConflictingSoftware!.Count == 1 ? "is" : "are")} running";
         double critical = _app.Settings.CriticalCoolantC;
 
@@ -665,6 +679,15 @@ public partial class MainWindow : Window
                     : $"The PSU controls its own fan: stopped (zero-RPM) at {p.CaseTempC:0} °C.";
                 break;
         }
+    }
+
+    private void TakeOverHub_Click(object sender, RoutedEventArgs e)
+    {
+        if (MessageBox.Show(
+                "Take control of the LINK hub even though it's marked as controlled by another program?\n\n"
+                + "Only do this if no other RGB or fan software is running. Two programs driving the hub at once can lock it up.",
+                "LinkControl", MessageBoxButton.YesNo, MessageBoxImage.Warning) == MessageBoxResult.Yes)
+            _app.Engine.TakeOverHub();
     }
 
     private void ReportProblem_Click(object sender, RoutedEventArgs e) => _app.ReportProblem();

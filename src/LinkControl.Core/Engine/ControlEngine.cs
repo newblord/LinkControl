@@ -40,7 +40,9 @@ public sealed record EngineSnapshot(
     bool PawnIoInstalled,
     IReadOnlyList<ControllerInfo> Controllers,
     string? PsuModel = null,
-    IReadOnlyList<string>? ConflictingSoftware = null)
+    IReadOnlyList<string>? ConflictingSoftware = null,
+    IReadOnlyList<string>? BusyDevices = null,
+    bool CanTakeOverHub = false)
 {
     /// <summary>Other Corsair software (iCUE, ...) is running, so LinkControl has handed the devices back and is waiting.</summary>
     public bool Paused => ConflictingSoftware is { Count: > 0 };
@@ -95,6 +97,14 @@ public sealed class ControlEngine : IDisposable
     // A hub that refuses software control is left alone for a while instead of being retried every 5 s.
     private DateTime _hubRetryAt = DateTime.MinValue;
     private bool _hubRefusedLogged;
+    // Devices left alone because another program has them open or in control, keyed by device; value is shown to the user.
+    private readonly Dictionary<string, string> _busy = [];
+    private const string HubBusyKey = "hub", PsuBusyKey = "psu";
+    // The hub was found in software mode set by something else; the user can choose to take it over.
+    private bool _hubControlledElsewhere;
+    private volatile bool _takeOverHub;
+    // Marks "LinkControl has the hub in software mode", so after a crash the next start knows that mode was its own.
+    private readonly string? _hubMarker;
 
     /// <summary>Finds conflicting software; replaceable for tests. Demo mode has no real hardware to protect.</summary>
     internal Func<IReadOnlyList<string>> ConflictCheck { get; set; }
@@ -120,6 +130,38 @@ public sealed class ControlEngine : IDisposable
         _adapters = new(settings.LinkAdapters);
         _names = new(settings.DeviceNames);
         ConflictCheck = _demo ? () => [] : ConflictingSoftware.Running;
+        _hubMarker = _demo ? null : Path.Combine(AppPaths.DataDir, "link-hub-in-use");
+    }
+
+    /// <summary>
+    /// "Take control anyway": use the LINK hub even though it's in software mode that LinkControl didn't set, for when
+    /// that mode was left behind by a program that's no longer running.
+    /// </summary>
+    public void TakeOverHub()
+    {
+        _takeOverHub = true;
+        _hubRetryAt = DateTime.MinValue;
+        Log("Taking over the LINK hub at the user's request");
+    }
+
+    private void SetBusy(string key, string message)
+    {
+        if (_busy.TryGetValue(key, out var old) && old == message) return;
+        _busy[key] = message;
+        Log($"{message}: not connecting to it");
+    }
+
+    private void ClearBusy(string key) => _busy.Remove(key);
+
+    private void MarkHub(bool inUse)
+    {
+        if (_hubMarker is null) return;
+        try
+        {
+            if (inUse) File.WriteAllText(_hubMarker, DateTime.Now.ToString("O"));
+            else File.Delete(_hubMarker);
+        }
+        catch { /* best effort */ }
     }
 
     public event Action<EngineSnapshot>? Updated;
@@ -320,11 +362,21 @@ public sealed class ControlEngine : IDisposable
                 try
                 {
                     if (_demo) hub = new SimulatedLinkHub();
-                    else if (DeviceScanner.FindLinkHub() is { } dev) hub = new LinkHub(HidSharpTransport.Open(dev), Log);
+                    else if (DeviceScanner.FindLinkHub() is { } dev)
+                        hub = new LinkHub(HidSharpTransport.Open(dev), Log)
+                        {
+                            // Software mode left by our own earlier session (crash) or the user's say-so: take it.
+                            TakeOver = _takeOverHub || (_hubMarker is not null && File.Exists(_hubMarker)),
+                        };
+                    else { ClearBusy(HubBusyKey); _hubControlledElsewhere = false; }
                     if (hub is not null)
                     {
                         hub.Open();
                         _hub = hub;
+                        MarkHub(true);
+                        _takeOverHub = false;
+                        _hubControlledElsewhere = false;
+                        ClearBusy(HubBusyKey);
                         ApplyAdapters(hub, only: null);
                         _duty.Clear();
                         _lastDutyWrite = DateTime.MinValue;
@@ -336,12 +388,24 @@ public sealed class ControlEngine : IDisposable
                         Thread.Sleep(40);
                     }
                 }
+                catch (DeviceInUseException)
+                {
+                    SetBusy(HubBusyKey, "The LINK hub is open in another program");
+                    CloseFailedHub(hub);
+                }
+                catch (HubControlledElsewhereException)
+                {
+                    SetBusy(HubBusyKey, "The LINK hub is being controlled by another program");
+                    _hubControlledElsewhere = true;
+                    CloseFailedHub(hub);
+                }
                 catch (HubRefusedException ex)
                 {
                     // Don't keep poking a hub that's in a fault state or controlled by something else.
                     if (!_hubRefusedLogged) Log(ex.Message + " Trying again every minute.");
                     _hubRefusedLogged = true;
                     _hubRetryAt = DateTime.UtcNow.AddMinutes(1);
+                    _busy[HubBusyKey] = $"The LINK hub refuses control (hardware error {ex.Status})";
                     CloseFailedHub(hub);
                 }
                 catch (Exception ex)
@@ -359,13 +423,21 @@ public sealed class ControlEngine : IDisposable
                     if (_demo) psu = new SimulatedPsu();
                     else if (DeviceScanner.FindPsus().FirstOrDefault() is { Device: not null } p)
                         psu = new HxiPsu(HidSharpTransport.Open(p.Device), p.Model);
+                    else ClearBusy(PsuBusyKey);
                     if (psu is not null)
                     {
                         psu.Initialize();
                         _psu = psu;
+                        ClearBusy(PsuBusyKey);
                         _psuName = psu.Name;
                         Log($"Connected: {psu.Name}");
                     }
+                }
+                catch (DeviceInUseException ex)
+                {
+                    SetBusy(PsuBusyKey, $"The power supply ({ex.Device}) is open in another program");
+                    _psu?.Dispose();
+                    _psu = null;
                 }
                 catch (Exception ex)
                 {
@@ -432,6 +504,10 @@ public sealed class ControlEngine : IDisposable
         try { found = DeviceScanner.FindControllers().ToList(); }
         catch (Exception ex) { LogError($"Controller scan failed", ex); return; }
 
+        // Forget "in use" notes for controllers that are no longer there.
+        var present = found.Select(f => $"ctrl:{f.Model.Pid:X4}:{f.Serial}").ToHashSet();
+        foreach (var gone in _busy.Keys.Where(k => k.StartsWith("ctrl:") && !present.Contains(k)).ToList()) _busy.Remove(gone);
+
         foreach (var (device, model, serial) in found)
         {
             string key = $"{model.Pid:X4}:{serial}";
@@ -442,6 +518,12 @@ public sealed class ControlEngine : IDisposable
                 c = ControllerFactory.Create(device, model, serial, id => _ledCounts.TryGetValue(id, out var n) ? n : null, _coreLighting);
                 c.Open();
                 AddController(key, c);
+                ClearBusy("ctrl:" + key);
+            }
+            catch (DeviceInUseException)
+            {
+                SetBusy("ctrl:" + key, $"The {model.Name} is open in another program");
+                try { c?.Dispose(); } catch { }
             }
             catch (Exception ex)
             {
@@ -676,6 +758,11 @@ public sealed class ControlEngine : IDisposable
     private string NameFor(string key, string fallback) =>
         Volatile.Read(ref _names).TryGetValue(key, out var n) && !string.IsNullOrWhiteSpace(n) ? n.Trim() : fallback;
 
+    private IReadOnlyList<string> BusySnapshot()
+    {
+        lock (_deviceLock) return _busy.Values.ToList();
+    }
+
     private void Publish(Profile profile, ISystemSensors? sensors, ILinkHub? hub, double? coolant, List<string> fail)
     {
         var colors = Volatile.Read(ref _colors);
@@ -707,7 +794,8 @@ public sealed class ControlEngine : IDisposable
             fail.Count > 0, fail.Count > 0 ? string.Join("; ", fail.Distinct()) : null,
             profile.Name,
             sensors?.Cpu, sensors?.Gpu, sensors?.Memory, sensors?.Hardware ?? [],
-            _pawnIo, controllerInfo, _psu is null ? null : _psuName, _conflicts);
+            _pawnIo, controllerInfo, _psu is null ? null : _psuName, _conflicts,
+            BusySnapshot(), _hubControlledElsewhere && hub is null);
         Latest = snap;
         Updated?.Invoke(snap);
     }
@@ -867,6 +955,7 @@ public sealed class ControlEngine : IDisposable
         if (_hub is null) return;
         try { _hub.Dispose(); } catch { }
         _hub = null;
+        MarkHub(false);
         _readings.Clear();
     }
 

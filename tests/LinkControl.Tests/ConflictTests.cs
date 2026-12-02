@@ -49,16 +49,52 @@ public class ConflictTests
         using var hub = new LinkHub(hid);
         var ex = Assert.Throws<HubRefusedException>(hub.Open);
         Assert.Equal(7, ex.Status);
-        // Firmware query, then the mode change it refused; nothing after that, not even "hardware mode" on dispose.
+        // Firmware, mode query, then the mode change it refused; nothing after that, not even "hardware mode" on dispose.
         hub.Dispose();
-        Assert.Equal(2, hid.Sent.Count);
-        Assert.Equal(new byte[] { 0x01, 0x03, 0x00, 0x02 }, hid.Sent[1][2..6]);
+        Assert.Equal(3, hid.Sent.Count);
+        Assert.Equal(new byte[] { 0x01, 0x03, 0x00, 0x02 }, hid.Sent[2][2..6]);
     }
 
-    /// <summary>Answers the firmware query, rejects the switch to software control with status 7.</summary>
+    [Fact]
+    public void Hub_already_under_another_programs_control_is_left_alone()
+    {
+        var hid = new RefusingHub { CurrentMode = 2, RefuseModeChange = false };
+        using var hub = new LinkHub(hid);
+        Assert.Throws<HubControlledElsewhereException>(hub.Open);
+        hub.Dispose();
+        Assert.Equal(2, hid.Sent.Count);                                       // firmware and mode query only
+        Assert.DoesNotContain(hid.Sent, m => m[2] == 0x01);                     // never tried to change its mode
+    }
+
+    [Fact]
+    public void Hub_left_in_software_mode_can_be_taken_over_when_allowed()
+    {
+        var hid = new RefusingHub { CurrentMode = 2, RefuseModeChange = false };
+        using var hub = new LinkHub(hid) { TakeOver = true };
+        hub.Open();
+        Assert.Contains(hid.Sent, m => m[2..6].SequenceEqual(new byte[] { 0x01, 0x03, 0x00, 0x02 }));
+    }
+
+    [Fact]
+    public void Open_elsewhere_check_sees_another_handle()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        var path = Path.GetTempFileName();
+        try
+        {
+            using (new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.ReadWrite))
+                Assert.True(DeviceUse.OpenElsewhere(path));                     // someone else has it open
+            Assert.False(DeviceUse.OpenElsewhere(path));                        // nobody does
+        }
+        finally { File.Delete(path); }
+    }
+
+    /// <summary>Answers the firmware and mode queries; rejects the switch to software control with status 7 unless told not to.</summary>
     private sealed class RefusingHub : IHidTransport
     {
         private byte[] _reply = new byte[64];
+        public byte CurrentMode { get; init; } = 1;
+        public bool RefuseModeChange { get; init; } = true;
         public List<byte[]> Sent { get; } = [];
         public int OutputLength => 512;
         public void DrainInput() { }
@@ -70,8 +106,9 @@ public class ConflictTests
             Sent.Add(m.ToArray());
             var r = new byte[64];
             r[2] = m[2];
-            if (m[2] == 0x02) (r[4], r[5], r[6], r[7]) = (4, 1, 0x90, 0x02);   // firmware 4.1.656
-            if (m[2] == 0x01) r[3] = 0x07;                                      // mode change: hardware error
+            if (m[2] == 0x02 && m[3] == 0x13) (r[4], r[5], r[6], r[7]) = (4, 1, 0x90, 0x02);   // firmware 4.1.656
+            if (m[2] == 0x02 && m[3] == 0x03) r[4] = CurrentMode;                               // operating mode
+            if (m[2] == 0x01 && RefuseModeChange) r[3] = 0x07;                                  // mode change: hardware error
             _reply = r;
         }
     }

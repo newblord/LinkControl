@@ -20,6 +20,9 @@ public static class LinkProtocol
     public static readonly byte[] CmdSoftwareMode = [0x01, 0x03, 0x00, 0x02];
     public static readonly byte[] CmdHardwareMode = [0x01, 0x03, 0x00, 0x01];
     public static readonly byte[] CmdFirmware = [0x02, 0x13];
+    /// <summary>GetProperty OperatingMode: reply byte 4 is 1 (the hub runs itself) or 2 (software has control).</summary>
+    public static readonly byte[] CmdGetOperatingMode = [0x02, 0x03];
+    public const byte ModeSelfOperated = 1, ModeHostControlled = 2;
     public static readonly byte[] CmdOpenEndpoint = [0x0D, 0x01];
     public static readonly byte[] CmdOpenColorEndpoint = [0x0D, 0x00];
     public static readonly byte[] CmdCloseEndpoint = [0x05, 0x01, 0x01];

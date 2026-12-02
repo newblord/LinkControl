@@ -36,11 +36,19 @@ public sealed class HidSharpTransport : IHidTransport
 
     public static HidSharpTransport Open(HidDevice device, int timeoutMs = 1000)
     {
+        // Never share hardware with another program: two programs driving one device interleave their commands.
+        if (DeviceUse.OpenElsewhere(device.DevicePath))
+            throw new DeviceInUseException(SafeName(device));
         var config = new OpenConfiguration();
         config.SetOption(OpenOption.Exclusive, false);
         config.SetOption(OpenOption.Interruptible, true);
         var stream = device.Open(config);
         return new HidSharpTransport(stream, device.GetMaxOutputReportLength(), device.GetMaxInputReportLength(), timeoutMs);
+    }
+
+    private static string SafeName(HidDevice device)
+    {
+        try { return device.GetProductName(); } catch { return $"USB device {device.VendorID:X4}:{device.ProductID:X4}"; }
     }
 
     public int OutputLength => _outFull - 1;
